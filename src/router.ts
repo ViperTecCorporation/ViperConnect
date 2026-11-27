@@ -14,6 +14,8 @@ import { indexController } from './controllers/index_controller'
 import { WebhookController } from './controllers/webhook_controller'
 import { WebhookFakeController } from './controllers/webhook_fake_controller'
 import { ContactsController } from './controllers/contacts_controller'
+import { ContactSyncController } from './controllers/contact_sync_controller'
+import { ContactSyncService } from './services/contacts/contact_sync'
 import { ContactCryptoController } from './controllers/contact_crypto_controller'
 import { OwnProfileController } from './controllers/own_profile_controller'
 import { OwnProfileCover } from './services/own_profile_cover'
@@ -111,6 +113,7 @@ export const router = (
   const webhookController = new WebhookController(outgoing, getConfig)
   const blacklistController = new BlacklistController(addToBlacklist)
   const contactsController = new ContactsController(contact, new ZapoContactDirectory(getConfig), new ContactBookIncoming(incoming))
+  const contactSyncController = new ContactSyncController(new ContactSyncService(getConfig))
   const contactCryptoController = new ContactCryptoController(incoming, getConfig)
   const ownProfileController = new OwnProfileController(incoming, undefined, async phone => {
     const config = await getConfig(phone)
@@ -232,6 +235,10 @@ export const router = (
   router.get('/sessions/meta/mappings', middleware, phoneNumberController.metaMappings.bind(phoneNumberController))
   router.get('/sessions/:phone', sessionController.index.bind(sessionController))
   router.get('/:phone/contacts', middleware, contactsController.get.bind(contactsController))
+  router.get('/:phone/contacts/capabilities', middleware, contactSyncController.capabilities.bind(contactSyncController))
+  router.get('/:phone/contacts/changes', middleware, contactSyncController.changes.bind(contactSyncController))
+  router.get('/:phone/contacts/:user_id', middleware, contactSyncController.read.bind(contactSyncController))
+  router.patch('/:phone/contacts/:user_id', middleware, contactSyncController.patch.bind(contactSyncController))
   router.post('/:phone/contacts', middleware, contactsController.post.bind(contactsController))
   router.post('/:phone/contacts/import', middleware, contactsController.save.bind(contactsController))
   router.post('/:phone/contacts/recover-crypto', middleware, contactCryptoController.recover.bind(contactCryptoController))

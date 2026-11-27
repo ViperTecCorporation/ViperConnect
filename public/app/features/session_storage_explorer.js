@@ -1,5 +1,5 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.44-f63f46d2';
-import { renderModal } from '../components/modal.js?v=4.0.44-f63f46d2';
+import { escapeHtml as e } from '../core/html.js?v=4.0.44-e1c66bfd';
+import { renderModal } from '../components/modal.js?v=4.0.44-e1c66bfd';
 const json = (value) => JSON.stringify(value, null, 2);
 export class SessionStorageExplorer {
     constructor(api, render) {

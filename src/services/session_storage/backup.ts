@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, mkdtemp, open, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,8 +7,7 @@ import { Readable } from 'node:stream'
 import { backupArchiveReadable, encodeBackupStream, type BackupProtection } from './backup_stream'
 import { readSqliteBackupArchive, SQLITE_BACKUP_CHUNK_BYTES } from './backup_reader'
 import { SessionStorageDescriptor, SessionStorageError, validateSessionPhone, validateStorageDescriptor } from './types'
-import { requireSafeSqliteEngine } from './sqlite_engine'
-import { assertSqliteWalSafeVersion } from './sqlite_safety'
+import { sqliteBackupExecutor } from './backup_sqlite_executor'
 
 export interface SqliteBackupManifest {
   id: string; version: 1; phone: string; storageId: string; generation: number
@@ -33,20 +32,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export async function snapshotSqlite(source: string, destination: string) {
   if (resolve(source) === resolve(destination) || (await lstat(source)).isSymbolicLink()) throw new SessionStorageError(409, 'session_storage_snapshot_source_invalid')
   if (!await stat(source).then(value => value.isFile())) throw new SessionStorageError(409, 'session_storage_snapshot_source_invalid')
-  const sqlite = requireSafeSqliteEngine()
   const reservation = await open(destination, 'wx', 0o600); await reservation.close()
   try {
-    const db = new sqlite.DatabaseSync(source, { readOnly: true, timeout: 5000 })
-    try { assertSqliteWalSafeVersion(db.prepare('SELECT sqlite_version() AS version').get()?.version); await sqlite.backup(db, destination, { rate: 100 }) } finally { db.close() }
-    const check = new sqlite.DatabaseSync(destination, { readOnly: true })
-    try { if (check.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new SessionStorageError(409, 'session_storage_snapshot_invalid') } finally { check.close() }
+    const result = await sqliteBackupExecutor.run({ operation: 'snapshot', source: resolve(source), path: resolve(destination) })
+    return result.digest!
   } catch (error) { await rm(destination, { force: true }); throw error }
-}
-
-async function fileDigest(path: string) {
-  const hash = createHash('sha256'); let bytes = 0
-  for await (const data of createReadStream(path)) { hash.update(data); bytes += data.length }
-  return { bytes, sha256: hash.digest('hex') }
 }
 
 async function temporary<T>(action: (directory: string) => Promise<T>) {
@@ -66,9 +56,9 @@ export class SessionSqliteBackups {
     if (input.kind === 'mobile-primary' && !input.supplement?.registration) throw new SessionStorageError(409, 'session_storage_mobile_registration_required')
     return temporary(async directory => {
       const path = join(directory, 'snapshot.sqlite')
-      await snapshotSqlite(input.path, path)
+      const digest = await snapshotSqlite(input.path, path)
       if (input.validateSnapshot && !await input.validateSnapshot()) throw new SessionStorageError(409, 'session_storage_backup_shared_state_changed')
-      const digest = await fileDigest(path), id = randomUUID()
+      const id = randomUUID()
       const manifest: SqliteBackupManifest = { id, version: 1, phone: input.phone, storageId: input.storage.storageId, generation: input.storage.generation,
         createdAt: new Date().toISOString(), objectKey: `backups/session-storage/${input.phone}/${id}.viperstorage`, ...digest, kind: input.kind || 'linked-session', status: 'ready', protection: 'none' }
       const records = async function* () {
@@ -120,11 +110,7 @@ export class SessionSqliteBackups {
         }
       })
       await file.sync(); await file.close()
-      const sqlite = requireSafeSqliteEngine(), db = new sqlite.DatabaseSync(input.stagedPath, { readOnly: true })
-      try {
-        assertSqliteWalSafeVersion(db.prepare('SELECT sqlite_version() AS version').get()?.version)
-        if (db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new SessionStorageError(409, 'session_storage_snapshot_invalid')
-      } finally { db.close() }
+      await sqliteBackupExecutor.run({ operation: 'validate', path: resolve(input.stagedPath) })
       complete = true
       return { manifest: expected, supplement, autoConnect: false as const }
     } finally {

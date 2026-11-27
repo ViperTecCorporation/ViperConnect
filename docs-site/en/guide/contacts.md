@@ -1,5 +1,59 @@
 # Contacts
 
+## Safe replication v1 (ViperERP)
+
+Additive local contract, not published/deployed. Existing routes are unchanged.
+With the normal API token in `Authorization` and session access, call
+`GET /{phone}/contacts/capabilities`: `read`/`delta` describe the new routes,
+not the old directory. Only Zapo + SQLite supports v1; Redis reports false/501,
+without presenting SCAN as delta. No WhatsApp connection or legacy-engine fallback.
+Capability does not prove worker availability or initialized storage.
+
+`GET /{phone}/contacts/changes?limit=100` returns
+`{schema_version:1,session_id,contacts,next_cursor,has_more}`. Without cursor,
+it reads a fixed LID snapshot, then a commit-sequence journal. Limit 1–200
+(default 100), without OFFSET/SCAN/full COUNT per page. Commit consumer data
+before saving cursor; keep polling `next_cursor` after `has_more=false`.
+Replays are at least once and require idempotency; polling checkpoints may
+include later commits. Contact rows and triggers share the same transaction,
+covering equal/older timestamps and rollback. Initial O(directory) seeding
+per generation writes auxiliary tables, never native contacts. Owner RPC has
+a 15s deadline, no retry; web never opens the remote file and Redis does not
+receive a directory/journal copy.
+
+Items carry canonical LID `user_id`, opaque `version`, `deleted` and
+`last_updated_ms` (not a cursor). `provider_phone_number` preserves exact
+Zapo digits; `phone_number` keeps Brazilian display formatting. Do not turn
+LID into PN, apply heuristics to provider PN or use username as identity.
+Names/username come only from contact store, without network/alias enrichment.
+`GET /{phone}/contacts/{user_id}` reads exact LID with the same version.
+Physical deletion/clear/prune creates tombstones and individual 404; logical
+TTL alone does not emit an event. **Cache removal is not proof of remote
+deletion. ERP must not delete because of absence or tombstones.** Observations
+may persist after logical TTL.
+
+Signed cursors bind session/storage/owner/generation and expire after 24h per
+round. Supported restore/migration/owner changes invalidate old ones.
+410 `contact_sync_generation_changed`/`contact_sync_cursor_expired` requires
+a fresh load without deleting ERP records. Superseded versions remain at
+least 7 days; opportunistic cleanup removes at most 1,000/read, keeping current
+anchors/tombstones. No polling means no new scheduled cleanup; retention is
+not a disk-size ceiling. Manual concurrent file copies are not supported restore.
+
+`PATCH /{phone}/contacts/{user_id}` validates
+`{expected_version,full_name?,phone_number?}` and returns **501
+contact_sync_outbound_not_supported**. No remote CAS comparison/execution,
+import, Zapo write or retry is performed. Installed `chat.set(Contact)` lacks
+distributed CAS: `outbound=false`, `outbound_cas=false`. A cache version is
+not authority for address-book overwrite or replay of uncertain mutations.
+
+Failures never become empty success: 400 invalid input; 401/403 auth/scope;
+404 absent contact; 409 incompatible provider/owner/generation/state; 410
+expired cursor/changed generation; 501 missing capability; 503 unavailable
+worker/schema/record or invalid response. Never advance cursor on errors.
+Full coordination contract/tests: `docs/vipererp-contacts-sync-contract.md`.
+Synthetic SDK/SQLite/HTTP/reopen/restore tests do not deploy or accept the ERP consumer.
+
 ## Recover a contact's encryption {#recover-contact-encryption}
 
 In the session's **Contacts** tab, use the affected contact's refresh icon,

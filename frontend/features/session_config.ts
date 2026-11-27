@@ -55,8 +55,8 @@ export const renderSessionConfig = (session: SessionConfig, restricted = false):
         </div>
         <label class="field field--connection-peer">
           <span class="field-label">${t('Versão WhatsApp Web')}</span>
-          <input name="zapoWebVersion" value="${escapeHtml(session.zapoWebVersion || '')}" maxlength="54" pattern="[0-9]+([.][0-9]+){2,4}" placeholder="${t('Padrão do worker (ENV ou código)')}" ${session.mobilePrimaryDraftId ? 'disabled' : ''}>
-          <small>${session.mobilePrimaryDraftId ? t('Mobile Primary mantém a versão do aparelho.') : t('Opcional. Vazio usa ZAPO_WEB_VERSION ou o padrão do código. Salvar solicita reconexão desta sessão.')}</small>
+          <input name="zapoWebVersion" value="${escapeHtml(session.zapoWebVersion || '')}" maxlength="54" pattern="[0-9]+([.][0-9]+){2,4}" placeholder="${t('Padrão do worker (ENV ou SDK)')}" ${session.mobilePrimaryDraftId ? 'disabled' : ''}>
+          <small>${session.mobilePrimaryDraftId ? t('Mobile Primary mantém a versão do aparelho.') : t('Opcional. Vazio usa ZAPO_WEB_VERSION ou a versão do SDK instalado. Salvar solicita reconexão desta sessão.')}</small>
         </label>
         <label class="field field--connection-peer">
           <span class="field-label">${t('Servidor')}</span>

@@ -7,6 +7,60 @@ O ViperConnect possui quatro operações diferentes para contatos:
 - `POST /{phone}/contacts/import` adiciona ou atualiza um contato na agenda sincronizada do WhatsApp.
 - `POST /{phone}/contacts/recover-crypto` reconstrói manualmente a sessão criptográfica do LID de um contato conhecido.
 
+## Replicação segura v1 (ViperERP)
+
+Contrato aditivo local, ainda não publicado/implantado. As rotas antigas não
+mudam. Com token normal no header `Authorization` e acesso à sessão, consulte
+`GET /{phone}/contacts/capabilities`: `read`/`delta` descrevem as rotas novas,
+não a listagem antiga. Somente Zapo + SQLite oferece esse contrato; Redis
+retorna capability false/501, sem SCAN como delta. Não abre conexão WhatsApp
+nem usa fallback de outro motor. Capacidade não comprova disponibilidade do worker.
+
+`GET /{phone}/contacts/changes?limit=100` devolve
+`{schema_version:1,session_id,contacts,next_cursor,has_more}`. Sem cursor,
+percorre snapshot fixo por LID; depois segue journal por sequência de commit.
+Limite 1–200 (padrão 100), sem OFFSET/SCAN/COUNT integral por página. Salve a
+página localmente antes do cursor; continue com `next_cursor` mesmo quando
+`has_more=false`. Replays são ao menos uma vez e exigem consumidor idempotente;
+um checkpoint de polling pode incluir novas gravações. Triggers e contato
+gravam na mesma transação: timestamps iguais/atrasados e rollback são cobertos.
+Há hidratação O(agenda) uma vez por geração, em tabelas auxiliares; nenhum
+contato nativo é alterado. RPC executa no worker dono, prazo 15s sem retry;
+o web não abre o arquivo remoto e Redis não recebe cópia da agenda/journal.
+
+Cada item contém `user_id` LID, `version` opaca, `deleted` e `last_updated_ms`
+(não é cursor). `provider_phone_number` mantém os dígitos exatos da Zapo;
+`phone_number` mantém a apresentação brasileira. Não transformar LID em PN,
+alterar PN do provider por heurística nem usar username como identidade.
+Nomes/username vêm só do contact store, sem rede/alias não journalizado.
+`GET /{phone}/contacts/{user_id}` lê o LID exato com a mesma versão.
+Remoção física/clear/prune gera tombstone e 404 individual; TTL lógico não
+gera evento. **Remoção de cache não comprova exclusão remota. O ERP não deve
+apagar por ausência nem tombstone.** A observação pode persistir após TTL.
+
+Cursor assinado é vinculado a sessão/storage/owner/geração; vence em 24h por
+rodada. Restore/migração/troca de owner suportados invalidam o anterior.
+410 `contact_sync_generation_changed`/`contact_sync_cursor_expired` exige nova
+carga, sem apagar registros ERP. Versões substituídas ficam ao menos 7 dias;
+coleta oportunista limitada a 1.000/leitura preserva âncoras e tombstones.
+Sem polling, não há nova limpeza agendada; retenção não é teto de disco.
+Cópia manual concorrente de arquivos não é restore suportado.
+
+`PATCH /{phone}/contacts/{user_id}` valida
+`{expected_version,full_name?,phone_number?}` e retorna **501
+contact_sync_outbound_not_supported**, sem comparar/executar CAS remoto,
+importar, enviar à Zapo ou agendar retry. O SDK `chat.set(Contact)` instalado
+não oferece CAS distribuído: `outbound=false`, `outbound_cas=false`.
+Uma versão de cache não autoriza sobrescrever a agenda ou repetir resultado incerto.
+
+Erros nunca viram agenda vazia: 400 entrada inválida; 401/403 autenticação/
+escopo; 404 contato ausente; 409 provider/owner/geração/estado incompatível;
+410 cursor vencido/geração alterada; 501 capability ausente; 503 worker/schema/
+dado indisponível ou resposta inválida. Não avançar cursor em erro.
+Contrato completo e testes: `docs/vipererp-contacts-sync-contract.md`.
+Validação sintética com SDK/SQLite/HTTP/reabertura/restore não substitui
+homologação do consumidor ERP nem deploy.
+
 ## Recuperar criptografia de um contato
 
 No painel, abra a sessão, entre em **Contatos** e use o ícone de atualização

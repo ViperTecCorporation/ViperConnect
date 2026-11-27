@@ -102,6 +102,11 @@ function memoryRedis() {
         values.set(key, args[0]); values.set(second, args[1]); return 1
       }
       if (script.includes("redis.call('PEXPIRE'")) { if (values.get(key) !== args[0]) return 0; values.set(second, args[1]); return 1 }
+      if (script.startsWith('local n=0; for _,key in ipairs(KEYS)')) {
+        let removed = 0
+        for (const target of input.keys) if (values.get(target) === args[0]) { values.delete(target); removed++ }
+        return removed
+      }
       if (script.includes("return redis.call('DEL',KEYS[1])")) { if (values.get(key) !== args[0]) return 0; values.delete(key); return 1 }
       if (script === "redis.call('SET',KEYS[1],ARGV[1]); return 1") { values.set(key, args[0]); return 1 }
       throw new Error('unexpected_control_plane_script')
@@ -156,7 +161,7 @@ async function asOwner<T>(action: () => Promise<T>): Promise<T> {
 async function waitTask(id: string) {
   for (let attempt = 0; attempt < 2000; attempt++) {
     const task = await new SessionStorageTasks(mockRedis).status(phone, id)
-    if (task.status !== 'running') return task
+    if (task.status !== 'running' && !await mockRedis.get(`unoapi-session-storage:task:lock:${phone}`)) return task
     await new Promise(resolve => setTimeout(resolve, 1))
   }
   throw new Error('synthetic_task_timeout')
@@ -174,8 +179,8 @@ beforeEach(async () => {
   mockBackupObjects = backupObjects()
   taskFailure = undefined
   const start = SessionStorageTasks.prototype.start
-  jest.spyOn(SessionStorageTasks.prototype, 'start').mockImplementation(function (this: SessionStorageTasks, value, operation, run) {
-    return start.call(this, value, operation, async (id, progress) => { try { return await run(id, progress) } catch (error) { taskFailure = error as Error; throw error } })
+  jest.spyOn(SessionStorageTasks.prototype, 'start').mockImplementation(function (this: SessionStorageTasks, value, operation, run, afterRelease) {
+    return start.call(this, value, operation, async (id, progress) => { try { return await run(id, progress) } catch (error) { taskFailure = error as Error; throw error } }, afterRelease)
   })
   await mockRedis.set(`unoapi-config:${phone}`, JSON.stringify({ provider: 'zapo', server: owner, authToken: token, useRedis: true, useS3: true, autoConnect: false,
     sessionStorage: { backend: 'sqlite', storageId: randomUUID(), owner, generation: 1, state: 'offline' } }))
@@ -228,7 +233,9 @@ integrationTest('HTTP → real RPC handlers/runtime → keyless streamed backup/
   const deadline = await asOwner(async () => openSessionDatabase(phone, old).get('SELECT expires_at FROM uno_kv WHERE key=?', [`unoapi-id:${phone}:IMPORTED`])!.expires_at)
   const saved = await backup(); expect(saved.status).toBe('ready'); expect(saved.result.protection).toBe('none')
   await asOwner(async () => { openSessionDatabase(phone, old).putValue('synthetic-after-backup', 'old-file-only') })
-  const restored = await admin().post(`/manager/${phone}/storage/restores`).set('Authorization', 'Bearer synthetic-admin').send({ confirm: true, mode: 'offline', backupId: saved.result.id }).expect(202)
+  const restored = await admin().post(`/manager/${phone}/storage/restores`).set('Authorization', 'Bearer synthetic-admin').send({ confirm: true, mode: 'offline', backupId: saved.result.id }).expect(response => {
+    expect({ status: response.status, error: response.body.error }).toEqual({ status: 202, error: undefined })
+  })
   const result = await taskFor(restored.body.id); expect(result).toMatchObject({ status: 'ready', result: { restored: true, autoConnect: false, previousStoragePreserved: true } })
   const current = await configFor(phone); expect(current.sessionStorage!.storageId).not.toBe(old.sessionStorage!.storageId)
   await asOwner(async () => {

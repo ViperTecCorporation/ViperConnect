@@ -37,3 +37,10 @@ test('standalone owner RPC does not resolve or create an absent session configur
   expect(await handleSessionStorageRequest({ phone, targetOwner: 'owner', operation: 'standalone.capability', generation: 0, args: [] })).toEqual({ value: { available: true } })
   expect(getConfigRedis).not.toHaveBeenCalled(); expect(executeStandaloneWebOperation).toHaveBeenCalledWith(phone, 'owner', 'standalone.capability', [])
 })
+
+test.each(['query.contact-changes', 'query.contact-observation'])('contact replication read %s has no retry and expires before owner work', async operation => {
+  await sessionStorageRpc(phone, { server: 'owner' } as any, operation, [])
+  expect(jest.mocked(amqpRpc).mock.calls[0][4]).toMatchObject({ timeoutMs: 15000, maxRetries: 0 })
+  expect(await handleSessionStorageRequest({ phone, operation, generation: 0, args: [], requestedAt: 1, deadlineAt: 15001 })).toEqual({ storageError: 'session_storage_request_expired', status: 503 })
+  expect(getConfigRedis).not.toHaveBeenCalled(); expect(executeStorageOperation).not.toHaveBeenCalled()
+})

@@ -12,6 +12,7 @@ const { encryptMobileBackup, decryptMobileBackup } = require('/app/dist/src/serv
 async function main() {
   assert.equal(process.env.UNOAPI_SERVER_NAME, 'mobile_lab')
   assert.equal(process.env.UNOAPI_MOBILE_PRIMARY_LAB, 'true')
+  assert.equal(process.env.UNOAPI_STORAGE_SYNTHETIC_ONLY, 'true', 'Synthetic restore must never open a WhatsApp socket')
   const redis = new Redis(process.env.REDIS_URL)
   const phone = '999' + String(Date.now()).slice(-11), password = randomBytes(24).toString('hex')
   let currentId
@@ -73,6 +74,7 @@ async function main() {
     const minimal = await api('/' + currentId + '/backup', { password, confirmSuspend: true, mode: 'credentials' })
     assert.equal(minimal.status, 200)
     const minimalManifest = await decryptMobileBackup(minimal.result.archive, password)
+    assert.equal(minimalManifest.zapo, require('zapo-js/package.json').version)
     assert.equal(minimalManifest.mode, 'credentials')
     assert.ok(minimalManifest.records.every(r => !r.namespace && !r.key.startsWith('msg:') && !r.key.startsWith('contact:')))
     const accepted = await api('/' + currentId + '/backup-tasks', { password, confirmSuspend: true, mode: 'complete' })
@@ -138,9 +140,9 @@ async function main() {
     const restoredEpochKey = 'mobile-primary:{v1}:companions:' + currentId
     assert.deepEqual(vault.open(restoredEpochKey, await redis.get(restoredEpochKey)), epoch)
     assert.equal(await redis.pttl(restoredEpochKey), -1)
-    assert.equal(restored.result.status, 'disconnected')
+    assert.equal(restored.result.status, 'connection_requested')
     const config = JSON.parse(await redis.get('unoapi-config:' + phone))
-    assert.equal(config.autoConnect, false); assert.deepEqual(config.webhooks, [])
+    assert.equal(config.autoConnect, true); assert.deepEqual(config.webhooks, [])
     assert.deepEqual(Buffer.from((await messages.getById('fixture')).messageBytes), Buffer.from(content))
     assert.equal((await messages.listByThread('123@lid', 10)).length, 1)
     assert.equal((await contacts.getByJid('123@lid')).displayName, 'Synthetic contact')
@@ -162,7 +164,7 @@ async function main() {
     await remove()
     assert.equal(await redis.exists('unoapi-config:' + phone, 'unoapi:zapo:auth:' + phone, signalKey, setKey, sortedKey), 0)
     assert.equal(await redis.exists(restoredEpochKey), 0)
-    console.log('PASS: credentials/full export, legacy v1 restore, conflicts, wrong password, identity mismatch, messages/indexes/contacts, Uno IDs/status, TTL/expired records, crypto/companion state, offline restore and cleanup. No WhatsApp connection requested.')
+    console.log('PASS: credentials/full export, legacy v1 restore, conflicts, wrong password, identity mismatch, messages/indexes/contacts, Uno IDs/status, TTL/expired records, crypto/companion state, post-restore connection request and cleanup. Synthetic guard prevents WhatsApp sockets.')
   } finally {
     try { await remove() } finally {
       if (fixtureKeysOwned) await redis.del(...fixtureKeys)

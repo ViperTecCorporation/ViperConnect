@@ -16,10 +16,12 @@ describe('frontend features', () => {
     const html = renderSessionConfig({ phone: '999123456789', zapoWebVersion: '2.3000.123' })
     expect(html).toContain('name="zapoWebVersion" value="2.3000.123"')
     expect(html).toContain('Vazio usa ZAPO_WEB_VERSION')
+    expect(html).toContain('versão do SDK instalado')
     expect(renderSessionConfig({ phone: '999123456789', zapoWebVersion: '\"><script>' })).not.toContain('value=""><script>')
     expect(renderSessionConfig({ phone: '999123456789', mobilePrimaryDraftId: 'synthetic' })).toMatch(/name="zapoWebVersion"[^>]*disabled/)
     setLocale('en')
     expect(renderSessionConfig({ phone: '999123456789' })).toContain('WhatsApp Web version')
+    expect(renderSessionConfig({ phone: '999123456789' })).toContain('installed SDK version')
   })
 
   test('Web version payload clears explicitly, trims text and preserves absent/disabled fields', () => {

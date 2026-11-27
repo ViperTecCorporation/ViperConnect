@@ -1,7 +1,7 @@
-import { escapeHtml } from '../core/html.js?v=4.0.44-f63f46d2';
-import { icon } from '../components/icons.js?v=4.0.44-f63f46d2';
-import { renderInfoTooltip, renderSecretField, renderSwitchField } from '../components/form_controls.js?v=4.0.44-f63f46d2';
-import { t } from '../core/i18n.js?v=4.0.44-f63f46d2';
+import { escapeHtml } from '../core/html.js?v=4.0.44-e1c66bfd';
+import { icon } from '../components/icons.js?v=4.0.44-e1c66bfd';
+import { renderInfoTooltip, renderSecretField, renderSwitchField } from '../components/form_controls.js?v=4.0.44-e1c66bfd';
+import { t } from '../core/i18n.js?v=4.0.44-e1c66bfd';
 export const booleanSessionFields = [
     ['autoConnect', 'Conectar automaticamente', 'Reconecta esta sessão quando o worker for iniciado.'],
     ['ignoreGroupMessages', 'Ignorar mensagens de grupos', 'Não encaminha mensagens recebidas em grupos aos webhooks.'],
@@ -52,8 +52,8 @@ export const renderSessionConfig = (session, restricted = false) => `
         </div>
         <label class="field field--connection-peer">
           <span class="field-label">${t('Versão WhatsApp Web')}</span>
-          <input name="zapoWebVersion" value="${escapeHtml(session.zapoWebVersion || '')}" maxlength="54" pattern="[0-9]+([.][0-9]+){2,4}" placeholder="${t('Padrão do worker (ENV ou código)')}" ${session.mobilePrimaryDraftId ? 'disabled' : ''}>
-          <small>${session.mobilePrimaryDraftId ? t('Mobile Primary mantém a versão do aparelho.') : t('Opcional. Vazio usa ZAPO_WEB_VERSION ou o padrão do código. Salvar solicita reconexão desta sessão.')}</small>
+          <input name="zapoWebVersion" value="${escapeHtml(session.zapoWebVersion || '')}" maxlength="54" pattern="[0-9]+([.][0-9]+){2,4}" placeholder="${t('Padrão do worker (ENV ou SDK)')}" ${session.mobilePrimaryDraftId ? 'disabled' : ''}>
+          <small>${session.mobilePrimaryDraftId ? t('Mobile Primary mantém a versão do aparelho.') : t('Opcional. Vazio usa ZAPO_WEB_VERSION ou a versão do SDK instalado. Salvar solicita reconexão desta sessão.')}</small>
         </label>
         <label class="field field--connection-peer">
           <span class="field-label">${t('Servidor')}</span>

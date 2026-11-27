@@ -14,6 +14,52 @@ are exposed by the dedicated telephony process.
 The Manager exposes the mode next to the generated extension credentials so an
 administrator does not need per-customer code exceptions.
 
+## Calls and transfers between extensions
+
+The internal coordinator under development connects enabled manual extensions
+in the same enabled company: **SIP/UDP ↔ WebRTC/Web/native**, as well as
+SIP ↔ SIP and WebRTC ↔ WebRTC. No WhatsApp line is required. Automatic Zapo
+extensions keep their external routing. Authentication, registration and media
+connectivity are still required. SIP/UDP uses mono 8 kHz PCMU/PCMA; WebRTC
+keeps ICE/DTLS-SRTP and Opus. The bridge connects mono 48 kHz PCM rather than
+forwarding a client's private SDP to its peer. The first valid answer wins
+across both gateways; only that pair carries audio.
+
+Blind transfer uses the client's REFER or the administrative endpoint
+`POST /admin/voip/console/calls/{callId}/transfer`:
+
+```json
+{"targetExtensionId":"1020","requestedByExtensionId":"1001"}
+```
+
+Optional `requestedByExtensionId` selects the participant being replaced.
+When omitted for an internal call, the answering side (or its replacement)
+is transferred. Use the original SIP Call-ID, not the `internal:{callId}`
+history record ID. HTTP 200 means initiation, not confirmed answering.
+The original pair remains until the target accepts. Failure/rejection/timeout
+preserves it; REFER sends final NOTIFY before BYE. This is not attended
+transfer, conferencing or internal hold music. Default ringing lasts 30
+seconds; native wake uses the existing company setting, clamped to 5–60
+seconds, without extending the deadline on REGISTER. Wake/recovery still
+require the existing compatible integrations and clients, not registration alone.
+
+Internal recording follows the global **Telephony → Calls and recordings**
+settings (`GET/PUT /admin/voip/console/recording/settings`). Disabled means no
+file; enabled means one recording of the selected pair across transfers,
+with participant history. Format, disk/S3, retention and playback stay the
+same. A call without a WhatsApp line does not automatically use line-specific
+Chatwoot/AI forwarding. The tap uses 16 kHz PCM, silence for an absent side
+and two bounded 500 ms buffers (~64 KB total), excluding codecs, writer and
+total call RAM. Recording failure must not tear down voice.
+
+Bootstrap exposes `router.internalCalls` so restore/restart also blocks internal
+calls, including temporary missing registrations. Synthetic and WAV tests
+passed; the optional real RTP/Opus probe checked audio but failed during native
+addon teardown, also reproduced by the older test. That probe is not fully
+approved. Physical SIP/Web/native and NAT/TURN acceptance remains required.
+Local code/tests do not mean production deployment/publication; no application
+was changed in this delivery.
+
 ## SIP/WebRTC compatibility and reconnection
 
 Reconnection handling does not replace SIP/WebRTC with a closed protocol.

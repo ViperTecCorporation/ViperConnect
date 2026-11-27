@@ -41,6 +41,27 @@ and telephony process. Native Linux packages are also available.
 Do not publish Valkey or RabbitMQ to the internet. Terminate TLS at your edge
 proxy and use strong, unique tokens for every installation.
 
+## Web version follows the SDK
+
+The current default is the installed Zapo SDK's `WA_VERSION`: **1.12.0** advertises
+`2.3000.1054821409`. Future dependency upgrades follow the SDK default without
+another revision pinned in ViperConnect. Web 405 recovery stays enabled; Mobile
+Primary retains `deviceInfo.appVersion`.
+
+Optional override on the **Zapo worker** (setting only the web container is insufficient):
+
+```yaml
+environment:
+  ZAPO_WEB_VERSION: "2.3000.1054821409"
+```
+
+Unset/blank follows the SDK. On native Linux, set the same ENV on the worker
+service. Recreate/restart the worker to read an ENV change. A saved Manager
+session value takes precedence. To follow the SDK, leave both that field and
+ENV blank; upgrading the dependency does not erase existing overrides. With
+recovery enabled, a manual version is initial, not an absolute pin. See
+[version and reconnection](/en/guide/concepts#whatsapp-version-and-reconnection).
+
 ## Version 4.0.44
 
 Version 4.0.44 starts with WhatsApp Web `2.3000.1054816457`, accepts Manager or
@@ -59,19 +80,6 @@ and [release](https://github.com/ViperTecCorporation/ViperConnect/releases/tag/v
 Publication does not deploy or remove hostpaths. Before deployment, check the
 workflows and coordinate removal of only incorporated equivalent overlays,
 preserving data, backups and rollback.
-
-Optional override on the **Zapo worker** (setting only the web container is insufficient):
-
-```yaml
-environment:
-  ZAPO_WEB_VERSION: "2.3000.1054816457"
-```
-
-Unset/blank uses the code default. On native Linux, set the same ENV on the
-worker service. Recreate/restart the worker to read an ENV change. A saved
-Manager session value takes precedence; clear it to inherit ENV. With recovery
-enabled this is the initial version, not an absolute pin. See
-[version and reconnection](/en/guide/concepts#whatsapp-version-and-reconnection).
 
 ## Version 4.0.43
 

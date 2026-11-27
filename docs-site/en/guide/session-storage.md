@@ -541,6 +541,42 @@ Session backups are serialized in the owning process: scheduled, manual and
 migration calls share one queue, one session at a time. This neither caps total
 worker RAM nor prevents another worker from backing up its own sessions.
 
+### Backup CPU and responsiveness
+
+The consistent SQLite copy, snapshot `quick_check` and SHA-256 calculation run
+in a helper thread, without heavy SQL on the event loop serving messages,
+calls and heartbeats. SQLite validation of a real restore uses the same
+executor. The file remains on disk: only internal paths, phases, timings and
+the digest cross the thread boundary; no entire database, Redis/S3 credential
+or WhatsApp connection is transferred.
+
+At most one heavy SQLite job runs per owning process, with up to 32 admitted
+jobs including the active one. Compiled helpers have a 64 MiB JS heap budget;
+their private connections use a 1 MiB SQLite cache and disabled mmap. These are
+not caps on native RAM, cgroup usage or Linux file cache, nor a container CPU
+limit. No new service, volume or ENV is required. Helpers do not inherit the
+parent's environment variables or preloads.
+In source mode (development/tests), the TypeScript loader's disk cache is
+disabled to avoid leaving temporary files in the project.
+
+Startup failure, crash, invalid messages or exceeding the 15-minute deadline
+fail closed (`session_storage_unavailable`), with no SQL fallback to the main
+thread. The deadline requests termination; cleanup and the next job wait for
+confirmed exit, including an unfinished native call. A backup receipt is
+published only after complete readback. `SESSION_SQLITE_BACKUP_PHASE` and
+`SESSION_SQLITE_BACKUP_FINISHED` logs report job ID, operation, phases, timings
+and success, without paths or credentials.
+
+Synthetic check: after compiling the runtime, run
+`node scripts/verify-session-backup-responsiveness.cjs 128`. It compares the
+same local steps before/after isolation, measures synthetic heartbeat gaps,
+checks byte/SHA-256 equality and independently reads the resulting SQLite.
+Only artificial 16–256 MiB databases are used, without Redis, S3 or WhatsApp;
+the probe removes its own temporary directory. This does not verify real audio
+or remove the need to monitor production CPU, disk, swap and timeouts.
+
+### Streaming and file cache
+
 The worker snapshots SQLite to disk and reads 256 KiB blocks. Bounded archive
 frames are uploaded through S3 multipart with one 5 MiB part in flight. The
 intermediate queue counts bytes, with a 256 KiB high-water mark, and respects

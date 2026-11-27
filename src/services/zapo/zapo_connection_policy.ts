@@ -1,12 +1,12 @@
-import type { WaClientOptions } from 'zapo-js'
+import { WA_VERSION, type WaClientOptions } from 'zapo-js'
 import { ZAPO_WEB_VERSION } from '../../defaults'
 import { SendError } from '../send_error'
 
-// ViperConnect owns the initial version; the SDK may recover an outdated version.
-// Verified against WhatsApp's public sw.js on 2026-11-16. Mobile TCP continues
-// to use deviceInfo.appVersion; this version is the Web companion version.
+// Session/worker overrides win; otherwise follow the installed SDK's Web version.
+// The SDK may recover an outdated Web version. Mobile TCP continues to use
+// deviceInfo.appVersion, independently of this companion version.
 export const VIPERCONNECT_ZAPO_CONNECTION_POLICY = Object.freeze({
-  version: '2.3000.1054816457',
+  version: WA_VERSION,
   recoverFromClientTooOld: true,
 } satisfies Pick<WaClientOptions, 'version' | 'recoverFromClientTooOld'>)
 
@@ -27,7 +27,7 @@ export function normalizeZapoWebVersion(value: unknown): string {
 export function resolveZapoConnectionPolicy(mobile: boolean, sessionVersion?: unknown, workerVersion: unknown = ZAPO_WEB_VERSION): {
   recoverFromClientTooOld: boolean; version?: string
 } {
-  // SDK 1.11.0's mobile recovery fetches Android versions even for iOS credentials.
+  // SDK mobile recovery fetches Android versions even for iOS credentials.
   // This feature is a Web override; keep native registration policy unchanged.
   if (mobile) return { recoverFromClientTooOld: false }
   const version = normalizeZapoWebVersion(sessionVersion) || normalizeZapoWebVersion(workerVersion) || VIPERCONNECT_ZAPO_CONNECTION_POLICY.version

@@ -55,6 +55,53 @@ da telefonia `v0.1.61` e da imagem unificada `v4.0.15`. A configuração públic
 por família, Coturn e os testes de aceite estão em
 [VoIP dual-stack IPv4 e IPv6](/guide/voip-ipv6).
 
+## Chamadas e transferências entre ramais
+
+O coordenador interno em desenvolvimento conecta ramais manuais habilitados
+da mesma empresa habilitada: **SIP/UDP ↔ WebRTC/Web/nativo**, além dos pares
+SIP ↔ SIP e WebRTC ↔ WebRTC. Não exige linha WhatsApp. Ramais automáticos Zapo
+mantêm seu fluxo externo; autenticação, registro e conectividade de mídia
+continuam necessários. SIP/UDP usa PCMU/PCMA mono de 8 kHz; WebRTC mantém
+ICE/DTLS-SRTP e Opus. A ponte converte por PCM mono de 48 kHz, sem encaminhar
+o SDP privado de uma ponta para a outra. Primeira resposta válida vence entre
+os registros dos dois gateways; somente esse par conecta áudio.
+
+Transferência cega funciona por REFER do cliente e pela rota administrativa
+`POST /admin/voip/console/calls/{callId}/transfer`:
+
+```json
+{"targetExtensionId":"1020","requestedByExtensionId":"1001"}
+```
+
+`requestedByExtensionId` é opcional e escolhe o participante substituído;
+omitido em chamada interna, substitui o lado que atendeu, ou seu sucessor.
+Use o Call-ID SIP original, não o ID de histórico `internal:{callId}`.
+HTTP 200 indica início, não atendimento confirmado. O par original permanece
+até o destino aceitar. Falha/rejeição/timeout preserva a ligação original;
+no REFER, NOTIFY final antecede o BYE. Não há transferência assistida,
+conferência ou música de espera interna. O toque padrão é 30 segundos;
+native wake usa a configuração existente da empresa, limitada a 5–60 segundos,
+sem renovar o prazo após REGISTER. Wake e recuperação dependem das integrações
+e clientes compatíveis já existentes; não são habilitados apenas pelo registro.
+
+A gravação interna segue a configuração global em **Telefonia → Chamadas e
+gravações** (`GET/PUT /admin/voip/console/recording/settings`). Desativada,
+não cria arquivo; ativada, grava o par escolhido em uma única gravação através
+das transferências, com o histórico de participantes. Formato, disco/S3,
+retenção e player permanecem os mesmos. Não há envio automático para
+Chatwoot/IA por linha numa chamada sem linha WhatsApp.
+O tap usa PCM de 16 kHz, silêncio para uma ponta ausente e dois buffers de
+500 ms (~64 KB somados); esse valor não inclui codecs, writer nem RAM total.
+Falha na gravação não deve derrubar a voz.
+
+O bootstrap expõe `router.internalCalls` para bloquear restore/reinício com
+chamadas internas, inclusive sem registro momentâneo. Testes sintéticos e WAV
+passaram; o ensaio opcional com RTP/Opus reais verificou áudio, mas falhou no
+encerramento do addon nativo, também reproduzido no teste anterior. Não é
+validação integral desse ensaio. A homologação física SIP/Web/nativos e
+NAT/TURN permanece necessária. Código/teste local não significa aplicação
+ou publicação em produção; nenhum aplicativo foi modificado nesta entrega.
+
 ## Compatibilidade SIP/WebRTC e reconexão
 
 O tratamento de reconexão não substitui SIP/WebRTC por um protocolo fechado.

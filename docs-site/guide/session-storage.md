@@ -545,6 +545,42 @@ automáticas, manuais e de migração passam pela mesma fila, uma sessão por ve
 Isso não limita o uso total de RAM do worker nem impede outro worker de cuidar
 dos backups das suas próprias sessões.
 
+### CPU e responsividade durante o backup
+
+A cópia consistente do SQLite, o `quick_check` do snapshot e o cálculo do
+SHA-256 são executados em uma thread auxiliar, sem executar SQL pesado no
+event loop que atende mensagens, chamadas e heartbeats. A validação SQLite de
+uma restauração real usa o mesmo executor. O arquivo continua em disco: somente
+caminhos internos, fases, tempos e o digest atravessam a fronteira da thread;
+nenhuma base completa, credencial Redis/S3 ou conexão WhatsApp é transferida.
+
+Há no máximo uma operação SQLite pesada por processo proprietário, com até
+32 operações admitidas incluindo a atual. A thread compilada tem orçamento de
+heap JS de 64 MiB; suas conexões privadas usam cache SQLite de 1 MiB e mmap
+desativado. Esses limites não são um teto da RAM nativa, do cgroup ou do cache
+de arquivos do Linux, nem uma limitação de CPU do container. Não requer novo
+serviço, volume ou ENV. A thread não herda ENVs ou preloads do processo.
+No modo fonte (desenvolvimento/testes), o cache em disco do carregador
+TypeScript fica desativado para não deixar arquivos temporários no projeto.
+
+Falha ao iniciar, crash, mensagem inválida ou prazo de 15 minutos excedido
+falham de forma fechada (`session_storage_unavailable`), sem fallback de SQL
+para a thread principal. O prazo solicita encerramento; limpeza e a próxima
+operação aguardam a saída confirmada, inclusive se uma chamada nativa ainda
+estiver terminando. O recibo de backup só é publicado após o readback completo.
+Os logs `SESSION_SQLITE_BACKUP_PHASE` e `SESSION_SQLITE_BACKUP_FINISHED` mostram
+ID de trabalho, operação, fases, tempos e sucesso, sem caminhos ou credenciais.
+
+Ensaio sintético: após compilar o runtime, execute
+`node scripts/verify-session-backup-responsiveness.cjs 128`. Compara os mesmos
+passos locais antes/depois do isolamento, mede intervalos de um heartbeat
+sintético, confere igualdade de bytes/SHA-256 e abre o SQLite resultante de forma
+independente. Usa apenas bancos artificiais de 16–256 MiB, sem Redis, S3 ou
+WhatsApp, e remove o próprio diretório temporário. Isso não comprova áudio real
+nem elimina a necessidade de monitorar CPU, disco, swap e timeouts em produção.
+
+### Streaming e cache de arquivos
+
 O worker faz o snapshot SQLite em disco e lê blocos de 256 KiB. O arquivo é
 codificado por frames limitados e enviado ao S3 por multipart com uma parte de
 5 MiB em voo. A fila intermediária conta bytes, com high-water mark de 256 KiB,

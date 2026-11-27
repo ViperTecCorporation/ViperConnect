@@ -1,7 +1,7 @@
 # Transferência de sessões Zapo entre servidores
 
-Implementação para sessões vinculadas normais com runtime Zapo **1.11.0** e
-Redis store **1.3.0**. Importa arquivos produzidos por Zapo **1.9.0 ou 1.11.0**,
+Implementação para sessões vinculadas normais com runtime Zapo **1.12.0** e
+Redis store **1.3.0**. Importa arquivos produzidos por Zapo **1.9.0, 1.11.0 ou 1.12.0**,
 mantendo validação do schema do store, identidade, escopo, duplicidades e TTL.
 Outras combinações retornam `session_backup_incompatible`, sem importar dados.
 Baileys, forwarder, SQLite e mobile primary não usam este formato. Mobile primary
@@ -100,7 +100,7 @@ podem retornar `{fileName, archive}`. Upload em blocos usa as rotas
 
 ## Validação
 
-Testes sintéticos cobrem runtime 1.11.0, importação de manifests 1.9/1.11,
+Testes sintéticos cobrem runtime 1.12.0, importação de manifests 1.9/1.11/1.12,
 exportação Redis, recusa SQLite antes de efeitos, arquivo SQLite renomeado,
 controle de acesso, confirmação de senha e encaminhamento do frontend.
 Não foi executado um novo pareamento, SMS, envio ou transferência real de número.

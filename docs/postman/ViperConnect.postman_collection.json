@@ -448,6 +448,11 @@
       "type": "string"
     },
     {
+      "key": "user_id",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "version",
       "value": "v15.0",
       "type": "string"
@@ -1938,7 +1943,7 @@
             "description": "Novo cadastro Zapo permanece com autoConnect=false enquanto o worker dono prepara o backend. A confirmação depende de recibo persistido da mesma tentativa e dono, com backend e UUID/geração aplicáveis. Timeout não confirma fallback para Redis: sem recibo retorna 503 e mantém a sessão suspensa. Repetir register retoma a tentativa pendente; resposta RPC perdida pode ser resolvida por recibo já persistido de SQLite ou Redis escolhido explicitamente. Não recria banco vazio nem troca backend confirmado. Alterações de configuração são comparadas antes da gravação, preservando o descritor atual; conflitos incompatíveis retornam 409. Mudança real de intenção de conexão não é suprimida pelo debounce, e o worker serializa reload/inicialização por sessão. Em mobile primary, preserva credenciais, ativa autoConnect e solicita reconexão sem QR/SMS somente se a importação já estiver confirmada e o registro for válido. Importação pendente usa o fluxo administrativo do dispositivo principal. Webhooks recebidos são adicionados ou atualizados por ID antes da reconexão; destinos omitidos permanecem. Sem webhooks no corpo, preserva os existentes. HTTP 200 não confirma conexão online. Após deregister SQLite confirmado, preserva o banco histórico e permite novo perfil QR/tipo de pareamento somente no estado interno desvinculado e offline. A aplicação não pode enviar sessionStorage, sessionStorageUnlinked, sessionStorageTaskId, sessionStorageProvisionPending ou sessionStorageProvisioned nem alterar worker/provedor da sessão SQLite por esta rota. Suspensão de primário não limpa suas credenciais nem equivale à remoção completa do dispositivo.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"provider\": \"zapo\",\n  \"zapoWebVersion\": \"2.3000.1054816457\",\n  \"zapoWebClientProfile\": \"default\"\n}",
+              "raw": "{\n  \"provider\": \"zapo\",\n  \"zapoWebVersion\": \"2.3000.1054821409\",\n  \"zapoWebClientProfile\": \"default\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -18518,7 +18523,7 @@
               ],
               "query": []
             },
-            "description": "Transferir chamada para outro ramal\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
+            "description": "Transferência cega de chamada externa Zapo ou interna SIP/WebRTC. Em internos, origem e destino devem estar habilitados na mesma empresa habilitada. Mantém o par original até o destino atender; não é conferência nem transferência assistida. Use o Call-ID SIP original, sem o prefixo internal: do histórico.\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -18565,7 +18570,7 @@
                   ],
                   "query": []
                 },
-                "description": "Transferir chamada para outro ramal\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
+                "description": "Transferência cega de chamada externa Zapo ou interna SIP/WebRTC. Em internos, origem e destino devem estar habilitados na mesma empresa habilitada. Mantém o par original até o destino atender; não é conferência nem transferência assistida. Use o Call-ID SIP original, sem o prefixo internal: do histórico.\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
                 "auth": {
                   "type": "bearer",
                   "bearer": [
@@ -18621,7 +18626,7 @@
                   ],
                   "query": []
                 },
-                "description": "Transferir chamada para outro ramal\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
+                "description": "Transferência cega de chamada externa Zapo ou interna SIP/WebRTC. Em internos, origem e destino devem estar habilitados na mesma empresa habilitada. Mantém o par original até o destino atender; não é conferência nem transferência assistida. Use o Call-ID SIP original, sem o prefixo internal: do histórico.\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
                 "auth": {
                   "type": "bearer",
                   "bearer": [
@@ -18677,7 +18682,7 @@
                   ],
                   "query": []
                 },
-                "description": "Transferir chamada para outro ramal\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
+                "description": "Transferência cega de chamada externa Zapo ou interna SIP/WebRTC. Em internos, origem e destino devem estar habilitados na mesma empresa habilitada. Mantém o par original até o destino atender; não é conferência nem transferência assistida. Use o Call-ID SIP original, sem o prefixo internal: do histórico.\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
                 "auth": {
                   "type": "bearer",
                   "bearer": [
@@ -18733,7 +18738,7 @@
                   ],
                   "query": []
                 },
-                "description": "Transferir chamada para outro ramal\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
+                "description": "Transferência cega de chamada externa Zapo ou interna SIP/WebRTC. Em internos, origem e destino devem estar habilitados na mesma empresa habilitada. Mantém o par original até o destino atender; não é conferência nem transferência assistida. Use o Call-ID SIP original, sem o prefixo internal: do histórico.\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
                 "auth": {
                   "type": "bearer",
                   "bearer": [
@@ -18789,7 +18794,7 @@
                   ],
                   "query": []
                 },
-                "description": "Transferir chamada para outro ramal\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
+                "description": "Transferência cega de chamada externa Zapo ou interna SIP/WebRTC. Em internos, origem e destino devem estar habilitados na mesma empresa habilitada. Mantém o par original até o destino atender; não é conferência nem transferência assistida. Use o Call-ID SIP original, sem o prefixo internal: do histórico.\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente.",
                 "auth": {
                   "type": "bearer",
                   "bearer": [
@@ -26528,6 +26533,117 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"blocking\": \"no_wait\",\n  \"force_check\": true,\n  \"contacts\": [\n    \"5500000000002\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar capacidades da replicação de contatos v1",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/{{phone}}/contacts/capabilities",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "{{phone}}",
+                "contacts",
+                "capabilities"
+              ],
+              "query": []
+            },
+            "description": "Contrato aditivo. read/delta referem-se às rotas novas, não à listagem antiga. Apenas Zapo com SQLite suporta leitura/delta seguro; Redis anuncia false, sem fallback SCAN. outbound e outbound_cas são sempre false. A resposta informa capacidade de código, não que o worker está online ou a base já inicializada."
+          },
+          "response": []
+        },
+        {
+          "name": "Sincronizar observações de contatos com cursor durável",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/{{phone}}/contacts/changes?cursor={{cursor}}&limit={{limit}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "{{phone}}",
+                "contacts",
+                "changes"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "{{cursor}}",
+                  "description": "Omitir na carga inicial; usar exatamente next_cursor, inclusive após has_more=false. Não interpretar nem editar.",
+                  "disabled": true
+                },
+                {
+                  "key": "limit",
+                  "value": "{{limit}}",
+                  "description": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Zapo + SQLite, no worker dono; não abre socket WhatsApp. Sem cursor,\ninicia snapshot estável por LID e barreira de sequência local. O cursor\ndevolvido continua em deltas por sequência de commit, não timestamp.\nJanela fixa durante has_more=true; checkpoint final permite novo polling.\nReplays são ao menos uma vez. Grave a página localmente antes de confirmar\nnext_cursor. Cursor assinado, por sessão/storage/owner/geração, vence em\n24h por rodada. Versões substituídas ficam 7 dias; âncoras correntes ficam.\nInstala journal/índices/triggers e hidrata uma vez na base auxiliar, mas\nnão altera a agenda WhatsApp nem contatos nativos. Sem OFFSET/SCAN/COUNT\nintegral por página. deleted=true é remoção física do cache, não prova\nde exclusão remota; TTL lógico isolado não emite exclusão. O ERP não deve\napagar por ausência/tombstone. Nenhum erro retorna página vazia de sucesso.\n"
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar observação persistida pelo LID exato",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/{{phone}}/contacts/{{user_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "{{phone}}",
+                "contacts",
+                "{{user_id}}"
+              ],
+              "query": []
+            },
+            "description": "Zapo + SQLite. Lê o journal local, sem verificação de rede ou alias de telefone/username. Não comprova existência/freshness atual no WhatsApp. Versão opaca identifica a observação, não é CAS remoto. phone_number mantém a apresentação brasileira; provider_phone_number preserva os dígitos do provider. Nenhuma chamada ao import."
+          },
+          "response": []
+        },
+        {
+          "name": "Validar contrato reservado de edição sem CAS remoto",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{phone}}/contacts/{{user_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "{{phone}}",
+                "contacts",
+                "{{user_id}}"
+              ],
+              "query": []
+            },
+            "description": "NÃO SUPORTADO na v1: após validar o corpo, retorna 501 contact_sync_outbound_not_supported. expected_version é obrigatório no contrato reservado, mas não é comparado/executado como CAS nem produz efeito. Não chama contacts/import, Zapo, fila ou retry. O SDK atual chat.set(Contact) não oferece expected_version/CAS distribuído; não há confirmação/reconciliação para resultado incerto. Consultar capabilities; não habilitar outbound no ERP.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expected_version\": \"opaque-observation-version\",\n  \"full_name\": \"Contato Exemplo\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -23,10 +23,14 @@ POST /v15.0/{session}/messages
 
 ### WhatsApp version and reconnection
 
-ViperConnect selects the initial WhatsApp Web version: the session's Manager
-value → owning worker's `ZAPO_WEB_VERSION` → code default `2.3000.1054816457`.
-A blank Manager value inherits the worker; an unset/blank ENV inherits code.
-This is neither the product's `4.x` version nor the HTTP `v15.0` prefix.
+The initial WhatsApp Web version follows this precedence: the session's Manager
+value → owning worker's `ZAPO_WEB_VERSION` → the installed Zapo SDK's `WA_VERSION`.
+A blank Manager value inherits the worker; an unset/blank ENV inherits the SDK.
+In Zapo 1.12.0 this is `2.3000.1054821409`: upgrading the dependency updates the
+default without another revision pinned in ViperConnect or a network lookup on
+each connection. Existing overrides are preserved: leave both the session field
+and ENV blank to follow the SDK. This is neither the product's `4.x` version nor
+the HTTP `v15.0` prefix.
 
 `recoverFromClientTooOld:true` lets Zapo fetch the current version from
 `https://web.whatsapp.com/sw.js` only after `405/failure_client_too_old`, then

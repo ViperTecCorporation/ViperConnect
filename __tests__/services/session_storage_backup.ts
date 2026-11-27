@@ -39,11 +39,21 @@ async function legacyArchive(f: ReturnType<typeof fixture>, manifest: SqliteBack
 
 test('actual online snapshot includes live WAL data and is independently readable', async () => {
   const output = join(directory, 'snapshot.sqlite')
-  await snapshotSqlite(join(directory, 'session.sqlite'), output)
+  const digest = await snapshotSqlite(join(directory, 'session.sqlite'), output)
+  const image = await readFile(output)
+  expect(digest).toEqual({ bytes: image.length, sha256: createHash('sha256').update(image).digest('hex') })
   const copy = new Database(output, { readOnly: true }), row = copy.prepare('SELECT * FROM ids').get()
   expect({ ...row, secret: Buffer.from(row.secret) }).toEqual({ provider: 'PROVIDER', uno: 'UNO', secret: Buffer.from([0, 255, 1]), expires_at: 1999999999999 }); copy.close()
   await expect(snapshotSqlite(join(directory, 'session.sqlite'), output)).rejects.toHaveProperty('code', 'EEXIST')
   await expect(snapshotSqlite(output, output)).rejects.toThrow('session_storage_snapshot_source_invalid')
+})
+
+test('control-plane changes detected after isolated snapshot still prevent upload and publication', async () => {
+  const f = fixture(), unchanged = jest.fn(async () => false)
+  await expect(f.service.backup({ ...f.input, validateSnapshot: unchanged })).rejects.toThrow('session_storage_backup_shared_state_changed')
+  expect(unchanged).toHaveBeenCalledTimes(1)
+  expect(f.store.save).not.toHaveBeenCalled(); expect(f.index.put).not.toHaveBeenCalled()
+  expect(db.prepare('SELECT provider FROM ids').get()?.provider).toBe('PROVIDER')
 })
 
 test('new unencrypted streaming backup/restore needs no key and preserves binary IDs/expiry and mobile companion metadata, offline only', async () => {

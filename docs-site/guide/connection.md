@@ -2,9 +2,14 @@
 
 ## Versão do SDK Zapo
 
-A dependência `zapo-js` está fixada em **1.11.0**, com correções de reconexão
-e pareamento do SDK. O plugin VoIP próprio em `vendor/zapo-voip` permanece
-inalterado; esta atualização não incorpora os novos recursos VoIP do upstream.
+A dependência `zapo-js` está fixada em **1.12.0**, com a correção de recibos em
+lote, a nova API de entrada em grupos com aprovação e o decoder MEX/Argo.
+Sem override por sessão ou `ZAPO_WEB_VERSION`, a versão Web segue `WA_VERSION`
+do SDK instalado (nesta versão, `2.3000.1054821409`). A recuperação Web após
+405 continua ativa; Mobile Primary mantém a versão do aparelho. Veja a
+[prioridade de versões e reconexão](./concepts#versão-whatsapp-e-reconexão).
+O plugin VoIP próprio em `vendor/zapo-voip` permanece inalterado; atualizar o
+SDK não implementa automaticamente novos endpoints de grupo ou catálogo.
 A opção de reconstrução forçada de sessão Signal disponível no SDK não é
 habilitada automaticamente pela aplicação. A manutenção manual por contato está
 descrita em [Recuperar criptografia](./contacts#recuperar-criptografia-de-um-contato).

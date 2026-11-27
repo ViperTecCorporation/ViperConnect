@@ -1,7 +1,7 @@
-import { createStore, WaClient } from 'zapo-js'
+import { createStore, WaClient, WA_VERSION } from 'zapo-js'
 import { normalizeZapoWebVersion, resolveZapoConnectionPolicy, VIPERCONNECT_ZAPO_CONNECTION_POLICY } from '../../src/services/zapo/zapo_connection_policy'
 
-describe('ViperConnect-owned Zapo connection policy', () => {
+describe('SDK-derived Zapo connection policy with ViperConnect overrides', () => {
   test.each([undefined, null, '', '  '])('empty override inherits: %j', value => {
     expect(normalizeZapoWebVersion(value)).toBe('')
     expect(resolveZapoConnectionPolicy(false, value, '')).toEqual(VIPERCONNECT_ZAPO_CONNECTION_POLICY)
@@ -17,10 +17,10 @@ describe('ViperConnect-owned Zapo connection policy', () => {
       expect(() => resolveZapoConnectionPolicy(false, value, '2.3000.123')).toThrow('zapo_web_version_invalid')
     })
 
-  test('session wins over worker ENV; empty session inherits ENV and empty ENV inherits code', () => {
+  test('session wins over worker ENV; empty session inherits ENV and empty ENV inherits the SDK', () => {
     expect(resolveZapoConnectionPolicy(false, '2.3000.123', '2.3000.456')).toEqual({ version: '2.3000.123', recoverFromClientTooOld: true })
     expect(resolveZapoConnectionPolicy(false, '', '2.3000.456').version).toBe('2.3000.456')
-    expect(resolveZapoConnectionPolicy(false, undefined, '').version).toBe(VIPERCONNECT_ZAPO_CONNECTION_POLICY.version)
+    expect(resolveZapoConnectionPolicy(false, undefined, '').version).toBe(WA_VERSION)
   })
 
   test('invalid worker ENV fails explicitly, but is irrelevant for an explicit valid session', () => {
@@ -32,9 +32,24 @@ describe('ViperConnect-owned Zapo connection policy', () => {
     expect(resolveZapoConnectionPolicy(true, 'invalid', [])).toEqual({ recoverFromClientTooOld: false })
   })
 
-  test('starts with the verified Web version and enables SDK recovery', () => {
-    expect(VIPERCONNECT_ZAPO_CONNECTION_POLICY).toEqual({ version: '2.3000.1054816457', recoverFromClientTooOld: true })
+  test('derives the default Web version from the installed SDK and enables recovery', () => {
+    expect(WA_VERSION).toMatch(/^\d+(?:\.\d+){2,4}$/)
+    expect(VIPERCONNECT_ZAPO_CONNECTION_POLICY).toEqual({ version: WA_VERSION, recoverFromClientTooOld: true })
     expect(Object.isFrozen(VIPERCONNECT_ZAPO_CONNECTION_POLICY)).toBe(true)
+  })
+
+  test('follows a new SDK version without changing the ViperConnect default', () => {
+    jest.isolateModules(() => {
+      jest.doMock('zapo-js', () => ({ WA_VERSION: '2.3000.1054999998' }))
+      try {
+        const policy = require('../../src/services/zapo/zapo_connection_policy')
+        expect(policy.resolveZapoConnectionPolicy(false, '', '')).toEqual({
+          version: '2.3000.1054999998', recoverFromClientTooOld: true,
+        })
+      } finally {
+        jest.dontMock('zapo-js')
+      }
+    })
   })
 
   test('the actual SDK fetches a version and reconnects on 405 despite an explicit version', async () => {
@@ -49,7 +64,7 @@ describe('ViperConnect-owned Zapo connection policy', () => {
       expect(fetch).toHaveBeenCalledTimes(1)
       expect(connect).toHaveBeenCalledTimes(1)
       expect((client as any).deps.authClient.versionOverride).toBe('2.3000.1054999999')
-      expect((client as any).options.version).toBe('2.3000.1054816457')
+      expect((client as any).options.version).toBe(WA_VERSION)
     } finally {
       fetch.mockRestore()
       connect.mockRestore()

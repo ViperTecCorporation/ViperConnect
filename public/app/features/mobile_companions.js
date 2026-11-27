@@ -1,4 +1,4 @@
-import { escapeHtml } from '../core/html.js?v=4.0.44-f63f46d2';
+import { escapeHtml } from '../core/html.js?v=4.0.44-e1c66bfd';
 export function renderMobileCompanions(session, restricted) {
     if (!session.mobilePrimaryDraftId)
         return '';

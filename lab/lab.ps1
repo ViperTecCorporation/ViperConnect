@@ -48,7 +48,9 @@ switch ($Action) {
   'voip-smoke' {
     Get-Content -LiteralPath (Join-Path $PSScriptRoot 'relay-smoke.cjs') -Raw -Encoding UTF8 | & docker @labArgs exec -T worker-zapo node
     if ($LASTEXITCODE -ne 0) { throw 'O relay de áudio do worker falhou na verificação.' }
-    Get-Content -LiteralPath (Join-Path $PSScriptRoot 'voip-smoke.cjs') -Raw -Encoding UTF8 | & docker @labArgs exec -T voip node
+    $labSyntheticOnly = (& docker @labArgs exec -T worker-zapo node -p "process.env.UNOAPI_STORAGE_SYNTHETIC_ONLY || 'false'").Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Não foi possível confirmar o modo sintético do worker.' }
+    Get-Content -LiteralPath (Join-Path $PSScriptRoot 'voip-smoke.cjs') -Raw -Encoding UTF8 | & docker @labArgs exec -T -e "UNOAPI_STORAGE_SYNTHETIC_ONLY=$labSyntheticOnly" voip node
   }
 }
 if ($LASTEXITCODE -ne 0) { throw "Docker terminou com código $LASTEXITCODE." }

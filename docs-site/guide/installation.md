@@ -65,6 +65,27 @@ token, os volumes são persistentes e os workers necessários estão saudáveis.
 Telefonia e worker de vídeo podem ser validados separadamente do primeiro envio
 de texto.
 
+## Versão Web acompanha o SDK
+
+O padrão atual é `WA_VERSION` da Zapo instalada: **1.12.0** anuncia
+`2.3000.1054821409`. Novas atualizações da dependência acompanham o padrão
+do SDK, sem outra revisão fixa no ViperConnect. A recuperação 405 permanece
+ativa para Web; Mobile Primary mantém `deviceInfo.appVersion`.
+
+Override opcional no **worker Zapo** (não basta definir no container web):
+
+```yaml
+environment:
+  ZAPO_WEB_VERSION: "2.3000.1054821409"
+```
+
+Ausente/vazio usa o SDK. No Linux nativo, use a mesma ENV no serviço do worker.
+Recrie/reinicie o worker para ler uma ENV alterada. O valor salvo na sessão no
+Manager tem prioridade. Para seguir o SDK, deixe tanto esse campo quanto a ENV
+vazios; atualizar a dependência não apaga overrides existentes. Com recuperação
+ativa, a versão manual é inicial, não um pin absoluto. Veja
+[versão e reconexão](/guide/concepts#versão-whatsapp-e-reconexão).
+
 ## Versão 4.0.44
 
 A 4.0.44 inicia com WhatsApp Web `2.3000.1054816457`, aceita override no Manager
@@ -83,19 +104,6 @@ e a [release](https://github.com/ViperTecCorporation/ViperConnect/releases/tag/v
 Publicar não faz deploy nem remove hostpaths. Antes de implantar, confira os
 workflows e retire de forma coordenada somente os overlays equivalentes já
 incorporados, preservando dados, backups e rollback.
-
-Override opcional no **worker Zapo** (não basta definir no container web):
-
-```yaml
-environment:
-  ZAPO_WEB_VERSION: "2.3000.1054816457"
-```
-
-Ausente/vazio usa o padrão do código. No Linux nativo, use a mesma ENV no
-serviço do worker. Recrie/reinicie o worker para ler uma ENV alterada. O valor
-salvo na sessão no Manager tem prioridade; limpe-o para herdar a ENV. Com
-recuperação ativa, essa versão é inicial, não um pin absoluto. Veja
-[versão e reconexão](/guide/concepts#versão-whatsapp-e-reconexão).
 
 ## Versão 4.0.43
 

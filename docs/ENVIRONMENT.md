@@ -18,6 +18,11 @@ role-separated deployments.
 
 ## Session & Connection
 
+- `ZAPO_WEB_VERSION` — optional WhatsApp Web version override on the owning Zapo worker.
+  - Leave unset/blank to follow `WA_VERSION` from the installed SDK (Zapo 1.12.0: `2.3000.1054821409`). No network lookup is made just to select this default.
+  - A saved Manager/session `zapoWebVersion` takes precedence over ENV; clear both to inherit the SDK. Existing overrides are not removed by upgrades.
+  - Web keeps `recoverFromClientTooOld=true`: after a 405 the SDK may use a newer version for one attempt, without persisting it. Mobile Primary still uses `deviceInfo.appVersion` and ignores Web overrides.
+  - Changing ENV requires restarting the owning worker; setting it only on the web process has no effect. See [version and reconnection](../docs-site/en/guide/concepts.md#whatsapp-version-and-reconnection).
 - `CONNECTION_TYPE` Ã¢â‚¬â€ `qrcode` | `pairing_code`. Default `qrcode`.
   - Use `pairing_code` for headless pairing without showing QR.
   - Example: `CONNECTION_TYPE=pairing_code`
