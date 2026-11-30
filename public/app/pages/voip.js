@@ -1,9 +1,9 @@
-import { icon } from '../components/icons.js?v=4.0.44-e1c66bfd';
-import { renderModal } from '../components/modal.js?v=4.0.44-e1c66bfd';
-import { renderStatus } from '../components/status.js?v=4.0.44-e1c66bfd';
-import { escapeHtml } from '../core/html.js?v=4.0.44-e1c66bfd';
-import { aiProviderOptions, inferAiProvider } from '../domain/ai_providers.js?v=4.0.44-e1c66bfd';
-import { renderVoipWebhookFields } from '../domain/voip_webhook.js?v=4.0.44-e1c66bfd';
+import { icon } from '../components/icons.js?v=4.0.45-e1c66bfd';
+import { renderModal } from '../components/modal.js?v=4.0.45-e1c66bfd';
+import { renderStatus } from '../components/status.js?v=4.0.45-e1c66bfd';
+import { escapeHtml } from '../core/html.js?v=4.0.45-e1c66bfd';
+import { aiProviderOptions, inferAiProvider } from '../domain/ai_providers.js?v=4.0.45-e1c66bfd';
+import { renderVoipWebhookFields } from '../domain/voip_webhook.js?v=4.0.45-e1c66bfd';
 const labels = {
     companies: 'Empresas',
     accounts: 'Linhas Zapo',

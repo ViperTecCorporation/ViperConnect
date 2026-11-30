@@ -4,12 +4,13 @@ import { MobileDeviceError } from '../mobile_device_service'
 
 // The serialized Redis layout is supplied by this exact store package, not by
 // the WhatsApp client version. These client releases use store-redis 1.3.0;
-// 1.12.0 changes neither the store contracts nor the serialized auth schema.
-export type BackupZapoVersion = '1.9.0' | '1.11.0' | '1.12.0'
-export const isBackupZapoVersion = (value: unknown): value is BackupZapoVersion => value === '1.9.0' || value === '1.11.0' || value === '1.12.0'
+// 1.12.1/1.12.2 change message handling, not store/auth serialization.
+export type BackupZapoVersion = '1.9.0' | '1.11.0' | '1.12.0' | '1.12.1' | '1.12.2'
+export const isBackupZapoVersion = (value: unknown): value is BackupZapoVersion =>
+  ['1.9.0', '1.11.0', '1.12.0', '1.12.1', '1.12.2'].includes(value as string)
 
 export function validateBackupRuntime(zapo: unknown, redisStore: unknown, code: string): BackupZapoVersion {
-  if (zapo !== '1.12.0' || redisStore !== '1.3.0') throw new MobileDeviceError(400, code)
+  if (zapo !== '1.12.2' || redisStore !== '1.3.0') throw new MobileDeviceError(400, code)
   return zapo
 }
 

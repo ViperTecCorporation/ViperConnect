@@ -2,10 +2,12 @@
 
 ## Zapo SDK version
 
-The `zapo-js` dependency is pinned to **1.12.0**, including the batched receipt
-fix, the new approval-aware group join API and the MEX/Argo decoder.
+The `zapo-js` dependency is pinned to **1.12.2**. In addition to the 1.12.0
+receipt, group and MEX/Argo fixes, it recognizes audio/Lottie stickers, preserves
+quotes/expiration inside envelopes, and skips resends for `sender_drop`
+(primary-phone-only content). See the [webhook contract](./webhooks#audio-stickers).
 Without a session or `ZAPO_WEB_VERSION` override, the Web version follows the
-installed SDK's `WA_VERSION` (`2.3000.1054821409` in this release). Web recovery
+installed SDK's `WA_VERSION` (`2.3000.1055156383` in this release). Web recovery
 after 405 stays enabled; Mobile Primary retains the device app version. See
 [version precedence and reconnection](./concepts#whatsapp-version-and-reconnection).
 The custom VoIP plugin in `vendor/zapo-voip` remains unchanged; an SDK upgrade

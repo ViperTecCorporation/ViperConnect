@@ -238,6 +238,48 @@ describe('service outgoing whatsapp cloud api', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1)
   })
 
+  test.each(['http://example.com', 'https://chatwoot.example.com/webhooks/whatsapp/5511888888888'])(
+    'preserves both audio sticker media components through HTTP delivery to %s', async urlAbsolute => {
+      mockFetch.mockReset()
+      mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => 'ok' } as any)
+      const sticker = { id: '999123456789/uno', mime_type: 'image/webp', url: 'https://media.example.test/a.webp', animated: true,
+        audio: { available: true, id: '999123456789/uno-sticker-audio', mime_type: 'audio/ogg', url: 'https://media.example.test/a.ogg', seconds: 2 } }
+      const value = outgoingPayload.entry[0].changes[0].value
+      value.metadata.display_phone_number = phone
+      value.messages = [{ id: 'uno', from: phone, type: 'sticker', sticker }]
+      await service.sendHttp(phone!, { ...webhook, typebot: false, urlAbsolute }, outgoingPayload, {})
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const body = JSON.parse((mockFetch.mock.calls[0][1] as any).body)
+      const delivered = body.entry[0].changes[0].value
+      expect(delivered.message_echoes || delivered.messages).toHaveLength(1)
+      expect((delivered.message_echoes || delivered.messages)[0].sticker).toEqual(sticker)
+      const echo = JSON.parse(JSON.stringify(outgoingPayload))
+      echo.entry[0].changes[0].field = 'smb_message_echoes'
+      echo.entry[0].changes[0].value.message_echoes = echo.entry[0].changes[0].value.messages
+      delete echo.entry[0].changes[0].value.messages
+      await service.sendHttp(phone!, { ...webhook, typebot: false, urlAbsolute }, echo, {})
+      const echoBody = JSON.parse((mockFetch.mock.calls[1][1] as any).body)
+      expect(echoBody.entry[0].changes[0].value.message_echoes).toHaveLength(1)
+      expect(echoBody.entry[0].changes[0].value.message_echoes[0].sticker).toEqual(sticker)
+    })
+
+  test('Typebot receives only the visual sticker without audio extensions and without mutating other destinations', async () => {
+    mockFetch.mockReset()
+    mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => 'ok' } as any)
+    outgoingPayload.entry[0].changes[0].value.messages = [{ id: 'uno', from: wa_id, type: 'sticker', sticker: {
+      id: '999123456789/uno', mime_type: 'image/webp', url: 'https://media.example.test/a.webp', animated: true, is_lottie: true,
+      audio: { available: true, id: '999123456789/uno-sticker-audio', url: 'https://media.example.test/a.ogg' },
+    } }]
+    const original = JSON.stringify(outgoingPayload)
+    await service.sendHttp(phone!, { ...webhook, typebot: true }, outgoingPayload, {})
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+    const sticker = JSON.parse((mockFetch.mock.calls[0][1] as any).body).entry[0].changes[0].value.messages[0].sticker
+    expect(sticker).not.toHaveProperty('audio')
+    expect(sticker).not.toHaveProperty('animated')
+    expect(sticker).not.toHaveProperty('is_lottie')
+    expect(JSON.stringify(outgoingPayload)).toBe(original)
+  })
+
   test('not sendHttp in webhook when is sendUpdateMessages false', async () => {
     webhook.sendUpdateMessages = false
     mockFetch.mockReset()

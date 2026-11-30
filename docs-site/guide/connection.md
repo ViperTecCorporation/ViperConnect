@@ -2,10 +2,12 @@
 
 ## Versão do SDK Zapo
 
-A dependência `zapo-js` está fixada em **1.12.0**, com a correção de recibos em
-lote, a nova API de entrada em grupos com aprovação e o decoder MEX/Argo.
+A dependência `zapo-js` está fixada em **1.12.2**. Além das correções de recibos,
+grupos e MEX/Argo da 1.12.0, reconhece figurinhas com áudio/Lottie, preserva
+citação/expiração em envelopes e não solicita reenvio de `sender_drop`
+(conteúdo restrito ao aparelho principal). Veja o [contrato do webhook](./webhooks#figurinhas-com-áudio).
 Sem override por sessão ou `ZAPO_WEB_VERSION`, a versão Web segue `WA_VERSION`
-do SDK instalado (nesta versão, `2.3000.1054821409`). A recuperação Web após
+do SDK instalado (nesta versão, `2.3000.1055156383`). A recuperação Web após
 405 continua ativa; Mobile Primary mantém a versão do aparelho. Veja a
 [prioridade de versões e reconexão](./concepts#versão-whatsapp-e-reconexão).
 O plugin VoIP próprio em `vendor/zapo-voip` permanece inalterado; atualizar o

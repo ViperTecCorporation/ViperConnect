@@ -188,8 +188,8 @@ The compiler watches backend, frontend, public assets and scripts. Compiled file
 
 ## Encrypted device backup
 
-Manual Redis backups run on **Zapo 1.12.0 / store-redis 1.3.0** and accept
-archives produced by **1.9.0, 1.11.0 or 1.12.0**, with identity, exact store schema,
+Manual Redis backups run on **Zapo 1.12.2 / store-redis 1.3.0** and accept
+archives produced by **1.9.0, 1.11.0, 1.12.0, 1.12.1 or 1.12.2**, with identity, exact store schema,
 scope and absolute-expiry validation. Unknown versions remain rejected.
 The `.viperdevice` and `.vipersession` manual formats remain password-encrypted.
 
@@ -229,7 +229,7 @@ tokens. Excludes messages, media, webhooks, users and infrastructure credentials
 Registration is re-encrypted with the destination's own vault key. Existing data is
 never overwritten. Credentials revoked by WhatsApp may still require a new registration.
 
-Manual export scope: Redis, Zapo 1.12.0, store-redis 1.3.0, identical Redis
+Manual export scope: Redis, Zapo 1.12.2, store-redis 1.3.0, identical Redis
 prefix and compatible Redis DUMP format; up to 50,000 keys, 8 MiB internal content
 and a 16 MiB archive. SQLite uses the separate storage workflow described above;
 this manual format does not export QR companion sessions as primary devices.

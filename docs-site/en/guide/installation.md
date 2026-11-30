@@ -43,8 +43,8 @@ proxy and use strong, unique tokens for every installation.
 
 ## Web version follows the SDK
 
-The current default is the installed Zapo SDK's `WA_VERSION`: **1.12.0** advertises
-`2.3000.1054821409`. Future dependency upgrades follow the SDK default without
+The current default is the installed Zapo SDK's `WA_VERSION`: **1.12.2** advertises
+`2.3000.1055156383`. Future dependency upgrades follow the SDK default without
 another revision pinned in ViperConnect. Web 405 recovery stays enabled; Mobile
 Primary retains `deviceInfo.appVersion`.
 
@@ -52,7 +52,7 @@ Optional override on the **Zapo worker** (setting only the web container is insu
 
 ```yaml
 environment:
-  ZAPO_WEB_VERSION: "2.3000.1054821409"
+  ZAPO_WEB_VERSION: "2.3000.1055156383"
 ```
 
 Unset/blank follows the SDK. On native Linux, set the same ENV on the worker
@@ -61,6 +61,22 @@ session value takes precedence. To follow the SDK, leave both that field and
 ENV blank; upgrading the dependency does not erase existing overrides. With
 recovery enabled, a manual version is initial, not an absolute pin. See
 [version and reconnection](/en/guide/concepts#whatsapp-version-and-reconnection).
+
+## Version 4.0.45
+
+Integrates **Zapo 1.12.2**, plugin **1.0.0-viper.7** and **VoIP 0.1.73**, pinned
+to `6efb7ccdcaf8fb8dab32698be134c2d3823f4fc7`. Includes cached contact counts
+and SQLite replication for ViperERP, worker-thread backups, audio sticker
+reception/webhooks and internal SIP/WebRTC calls, recording and blind transfer.
+Sending audio stickers remains future work.
+
+Use `ghcr.io/viperteccorporation/viperconnect:4.0.45` for every stack role and
+`ghcr.io/viperteccorporation/viperconnect-docs:4.0.45` for the site. Before
+deployment, check workflows and the
+[12 code hostpath audit](https://github.com/ViperTecCorporation/ViperConnect/blob/v4.0.45/docs/release-4.0.45.md).
+The new image incorporates those fixes: do not overlay it with the old code.
+Preserve SQLite, Redis and VoIP volumes. Publishing does not deploy, install
+the service-control agent or provide physical-device acceptance.
 
 ## Version 4.0.44
 

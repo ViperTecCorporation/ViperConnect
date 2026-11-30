@@ -9,7 +9,8 @@ O ViperConnect possui quatro operações diferentes para contatos:
 
 ## Replicação segura v1 (ViperERP)
 
-Contrato aditivo local, ainda não publicado/implantado. As rotas antigas não
+Contrato aditivo incluído na versão 4.0.45; exige aplicar a imagem no ambiente.
+Publicação não comprova implantação nem homologação no ViperERP. As rotas antigas não
 mudam. Com token normal no header `Authorization` e acesso à sessão, consulte
 `GET /{phone}/contacts/capabilities`: `read`/`delta` descrevem as rotas novas,
 não a listagem antiga. Somente Zapo + SQLite oferece esse contrato; Redis
@@ -60,6 +61,20 @@ dado indisponível ou resposta inválida. Não avançar cursor em erro.
 Contrato completo e testes: `docs/vipererp-contacts-sync-contract.md`.
 Validação sintética com SDK/SQLite/HTTP/reabertura/restore não substitui
 homologação do consumidor ERP nem deploy.
+
+### Contagem do cache e progresso no ERP
+
+`GET /{phone}/contacts` mantém `total_count` dos contatos LID canônicos da
+sessão, `raw_total_count` dos registros brutos e `ignored_count` dos aliases/
+registros não canônicos ignorados. O total não é o tamanho da página nem a
+soma entre sessões. O painel consulta uma página mínima para exibir o total;
+falha deixa a contagem desconhecida, não zero.
+
+Esse total descreve o cache observado, não uma garantia de agenda completa no
+aparelho. O ViperERP deve usar o snapshot/delta de `contacts/changes`, confirmar
+seu checkpoint após persistir a página e controlar o progresso por esse fluxo.
+Não somar tombstones ao total de contatos ativos nem usar a contagem do GET
+antigo como cursor, garantia de sincronização concluída ou autorização para apagar.
 
 ## Recuperar criptografia de um contato
 

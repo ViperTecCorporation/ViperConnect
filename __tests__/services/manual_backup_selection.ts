@@ -40,13 +40,13 @@ test('mobile direct and background exports reject SQLite before suspension, task
   expect(JSON.stringify([...mockValues])).toBe(source); expect(mockSetConfig).not.toHaveBeenCalled(); expect(mockDispatch).not.toHaveBeenCalled(); expect(mockRedis.eval).not.toHaveBeenCalled()
 })
 
-test('Redis primary export works on installed 1.12.0, preserves native raw records and never exposes registration in preflight', async () => {
+test('Redis primary export works on installed 1.12.2, preserves native raw records and never exposes registration in preflight', async () => {
   const service = await createMobileBackupService(), preflight = await service.assertExportable(id)
   expect(preflight).toEqual({ phone, draftId: id }); expect(JSON.stringify(preflight)).not.toContain('store')
   for (const suffix of ['', ':noise_pub_key', ':noise_priv_key', ':identity_pub_key', ':identity_priv_key', ':signed_prekey_pub_key', ':signed_prekey_priv_key', ':signed_prekey_signature', ':adv_secret_key']) mockValues.set(`unoapi:zapo:auth:${phone}${suffix}`, 'synthetic')
   const result = await service.export(id, { password: 'synthetic-password', mode: 'complete', confirmSuspend: true })
   const archive = await decryptMobileBackup(result.archive, 'synthetic-password')
-  expect(archive.zapo).toBe('1.12.0'); expect(archive.redisStore).toBe('1.3.0'); expect(archive.records).toHaveLength(9)
+  expect(archive.zapo).toBe('1.12.2'); expect(archive.redisStore).toBe('1.3.0'); expect(archive.records).toHaveLength(9)
   expect(archive.records.every((record: any) => record.dump === Buffer.from([0, 255]).toString('base64'))).toBe(true)
   expect(config().autoConnect).toBe(false); expect(mockDispatch).toHaveBeenCalledWith(phone)
 })

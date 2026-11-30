@@ -67,8 +67,8 @@ de texto.
 
 ## Versão Web acompanha o SDK
 
-O padrão atual é `WA_VERSION` da Zapo instalada: **1.12.0** anuncia
-`2.3000.1054821409`. Novas atualizações da dependência acompanham o padrão
+O padrão atual é `WA_VERSION` da Zapo instalada: **1.12.2** anuncia
+`2.3000.1055156383`. Novas atualizações da dependência acompanham o padrão
 do SDK, sem outra revisão fixa no ViperConnect. A recuperação 405 permanece
 ativa para Web; Mobile Primary mantém `deviceInfo.appVersion`.
 
@@ -76,7 +76,7 @@ Override opcional no **worker Zapo** (não basta definir no container web):
 
 ```yaml
 environment:
-  ZAPO_WEB_VERSION: "2.3000.1054821409"
+  ZAPO_WEB_VERSION: "2.3000.1055156383"
 ```
 
 Ausente/vazio usa o SDK. No Linux nativo, use a mesma ENV no serviço do worker.
@@ -85,6 +85,22 @@ Manager tem prioridade. Para seguir o SDK, deixe tanto esse campo quanto a ENV
 vazios; atualizar a dependência não apaga overrides existentes. Com recuperação
 ativa, a versão manual é inicial, não um pin absoluto. Veja
 [versão e reconexão](/guide/concepts#versão-whatsapp-e-reconexão).
+
+## Versão 4.0.45
+
+Integra **Zapo 1.12.2**, plugin **1.0.0-viper.7** e **VoIP 0.1.73**, fixado
+na revisão `6efb7ccdcaf8fb8dab32698be134c2d3823f4fc7`. Inclui contagem do cache
+de contatos e replicação SQLite para ViperERP, backup em worker thread,
+recepção/webhook de sticker com áudio e chamadas/gravação/transferência cega
+entre ramais SIP e WebRTC. Envio de sticker com áudio permanece futuro.
+
+Use `ghcr.io/viperteccorporation/viperconnect:4.0.45` em todos os papéis da
+stack e `ghcr.io/viperteccorporation/viperconnect-docs:4.0.45` para o site.
+Antes de aplicar, confira os workflows e a
+[conferência dos 12 hostpaths de código](https://github.com/ViperTecCorporation/ViperConnect/blob/v4.0.45/docs/release-4.0.45.md).
+Essas correções estão no código da imagem nova: não a sobreponha com os
+overlays antigos. Preserve volumes SQLite, Redis e VoIP. Publicação não faz
+deploy, não instala o agente de controle de serviços e não homologa aparelhos.
 
 ## Versão 4.0.44
 

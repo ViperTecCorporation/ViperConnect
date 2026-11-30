@@ -40,21 +40,25 @@ export const getMessageType = (payload: any) => {
 export const normalizeMessageContent = (
   content: WhatsAppMessageContent | null | undefined
 ): WhatsAppMessageContent | proto.IMessage | undefined => {
-  content =
-    // unwrap edited message to original content
-    content?.editedMessage?.message ||
-    (content as any)?.protocolMessage?.editedMessage?.message ||
-    content?.ephemeralMessage?.message?.viewOnceMessage?.message ||
-    content?.ephemeralMessage?.message ||
-    content?.viewOnceMessage?.message ||
-    content?.viewOnceMessageV2Extension?.message ||
-    content?.viewOnceMessageV2?.message ||
-    (content as any)?.deviceSentMessage?.message ||
-    content?.documentWithCaptionMessage?.message ||
-    // unwrap lottieStickerMessage to inner message (often stickerMessage)
-    (content as any)?.lottieStickerMessage?.message ||
-    content ||
-    undefined
+  const seen = new Set<object>()
+  while (content && !seen.has(content)) {
+    seen.add(content)
+    const inner =
+      // Preserve the original precedence through each supported envelope.
+      content?.editedMessage?.message ||
+      (content as any)?.protocolMessage?.editedMessage?.message ||
+      content?.ephemeralMessage?.message?.viewOnceMessage?.message ||
+      content?.ephemeralMessage?.message ||
+      content?.viewOnceMessage?.message ||
+      content?.viewOnceMessageV2Extension?.message ||
+      content?.viewOnceMessageV2?.message ||
+      (content as any)?.deviceSentMessage?.message ||
+      content?.documentWithCaptionMessage?.message ||
+      (content as any)?.lottieStickerMessage?.message ||
+      (content as any)?.audioStickerMessage?.message
+    if (!inner) break
+    content = inner
+  }
   return (content || undefined) as any
 }
 

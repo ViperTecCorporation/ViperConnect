@@ -27,7 +27,7 @@ POST /v15.0/{session}/messages
 A versão inicial do protocolo WhatsApp Web segue esta prioridade:
 valor da sessão no Manager → `ZAPO_WEB_VERSION` do worker → `WA_VERSION` do SDK
 Zapo instalado. Campo vazio no Manager herda o worker; ENV ausente/vazia herda
-o SDK. Na Zapo 1.12.0, esse padrão é `2.3000.1054821409`; atualizar a dependência
+o SDK. Na Zapo 1.12.2, esse padrão é `2.3000.1055156383`; atualizar a dependência
 atualiza o padrão sem editar outra revisão no ViperConnect e sem consulta de
 rede a cada conexão. Overrides já salvos não são apagados: para seguir o SDK,
 deixe tanto o campo da sessão quanto a ENV vazios. Não é a versão `4.x` do

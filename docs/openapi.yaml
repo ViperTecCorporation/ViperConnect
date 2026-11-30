@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ViperConnect API
-  version: 4.0.44
+  version: 4.0.45
   description: |
     API ViperConnect para sessões Zapo, com rotas de compatibilidade de payload.
     - Endpoints versionados aceitam prefixos como `v15`, `v22` ou `v25` (ex.: `v25/{phone}/messages`).
@@ -12084,6 +12084,7 @@ components:
       properties:
         id: { type: string, example: UUID_UNOAPI_DO_EVENTO }
         provider_message_id: { $ref: '#/components/schemas/ProviderMessageId' }
+        sticker: { $ref: '#/components/schemas/WebhookSticker' }
         context:
           type: object
           description: Metadados opcionais da mensagem. forwarded pode existir sem id; não implica resposta citada. Ausência da marca não comprova autoria original.
@@ -12115,6 +12116,37 @@ components:
             message_id: { type: string }
             emoji: { type: string }
             provider_message_id: { $ref: '#/components/schemas/ProviderMessageId' }
+
+    WebhookSticker:
+      type: object
+      description: Figurinha recebida. Uma única mensagem pode conter imagem e áudio separado; não é um contrato de envio. IDs de mídia distintos, com o TTL e autorização existentes.
+      properties:
+        id: { type: string, example: '999123456789/UUID_UNOAPI' }
+        url: { type: string, format: uri }
+        mime_type: { type: string, example: image/webp }
+        filename: { type: string }
+        sha256: { type: string, description: Opcional conforme WEBHOOK_INCLUDE_MEDIA_DATA. }
+        animated: { type: boolean, description: Marca isAnimated original do provider, quando fornecida. }
+        is_lottie: { type: boolean, enum: [true], description: Exige renderer Lottie no consumidor; sem conversão automática. }
+        audio:
+          description: Componente opcional. Ausente quando o provider não enviou áudio. Download SDK limitado a 16 MiB, sem reupload/retry independente. Não expõe chaves nem URL CDN criptografada.
+          oneOf:
+            - type: object
+              required: [available, id, url, mime_type, file_size]
+              properties:
+                available: { type: boolean, const: true }
+                id: { type: string, example: '999123456789/UUID_UNOAPI-sticker-audio' }
+                url: { type: string, format: uri, description: URL de mídia; S3 assinada por sete dias, sujeita ao TTL do objeto. }
+                mime_type: { type: string, example: audio/ogg }
+                filename: { type: string }
+                file_size: { type: integer, minimum: 1, maximum: 16777216 }
+                seconds: { type: number, minimum: 0 }
+                sha256: { type: string, description: Hash dos bytes salvos; opcional conforme WEBHOOK_INCLUDE_MEDIA_DATA. }
+            - type: object
+              required: [available, error]
+              properties:
+                available: { type: boolean, const: false }
+                error: { type: string, enum: [download_failed, storage_failed] }
 
     WebhookInbound:
       description: Mensagens recebidas no envelope Cloud API, com extensões ViperConnect como message_type=view_once.
@@ -12155,6 +12187,7 @@ components:
                               provider_message_id: { $ref: '#/components/schemas/ProviderMessageId' }
                               context: { $ref: '#/components/schemas/WebhookMessageIdentity/properties/context' }
                               reaction: { $ref: '#/components/schemas/WebhookMessageIdentity/properties/reaction' }
+                              sticker: { $ref: '#/components/schemas/WebhookSticker' }
                               timestamp: { type: string }
                               message_type:
                                 type: string

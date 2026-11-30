@@ -9,13 +9,13 @@ const records = () => ['', ':noise_pub_key', ':noise_priv_key', ':identity_pub_k
 const mobile = (zapo: string) => ({ version: 2, mode: 'complete', zapo, redisStore: '1.3.0', prefix, createdAt: new Date().toISOString(), device: { phone, name: 'Synthetic', platform: 'android', accountType: 'personal' }, registration: { status: 'registered', canonicalPhone: phone }, records: records() })
 const linked = (zapo: string) => ({ kind: 'linked-session', version: 1, mode: 'complete', zapo, redisStore: '1.3.0', phone, name: 'Synthetic', identityJid: `${phone}:3@s.whatsapp.net`, createdAt: new Date().toISOString(), records: records() })
 
-test('current installed runtime is exactly Zapo 1.12.0/store-redis 1.3.0, independently of accepted archive origins', () => {
-  expect(installedBackupVersion('incompatible')).toBe('1.12.0')
-  expect(validateBackupRuntime('1.12.0', '1.3.0', 'incompatible')).toBe('1.12.0')
-  for (const [zapo, store] of [['1.9.0', '1.3.0'], ['1.10.0', '1.3.0'], ['1.11.0', '1.3.0'], ['1.13.0', '1.3.0'], ['1.12.0', '1.4.0'], ['1.12.0', undefined]]) expect(() => validateBackupRuntime(zapo, store, 'incompatible')).toThrow('incompatible')
+test('current installed runtime is exactly Zapo 1.12.2/store-redis 1.3.0, independently of accepted archive origins', () => {
+  expect(installedBackupVersion('incompatible')).toBe('1.12.2')
+  expect(validateBackupRuntime('1.12.2', '1.3.0', 'incompatible')).toBe('1.12.2')
+  for (const [zapo, store] of [['1.9.0', '1.3.0'], ['1.10.0', '1.3.0'], ['1.11.0', '1.3.0'], ['1.12.0', '1.3.0'], ['1.12.1', '1.3.0'], ['1.13.0', '1.3.0'], ['1.12.2', '1.4.0'], ['1.12.2', undefined]]) expect(() => validateBackupRuntime(zapo, store, 'incompatible')).toThrow('incompatible')
 })
 
-test.each(['1.9.0', '1.11.0', '1.12.0'])('encrypted manual archives from %s remain readable with complete metadata and strict scopes', async zapo => {
+test.each(['1.9.0', '1.11.0', '1.12.0', '1.12.1', '1.12.2'])('encrypted manual archives from %s remain readable with complete metadata and strict scopes', async zapo => {
   expect(isBackupZapoVersion(zapo)).toBe(true)
   for (const value of [mobile(zapo), linked(zapo)]) {
     const ciphertext = await encryptMobileBackup(value, 'synthetic-password'), decoded = await decryptMobileBackup(ciphertext, 'synthetic-password')

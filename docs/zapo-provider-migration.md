@@ -3,8 +3,8 @@
 ## Recuperacao automatica do transporte
 
 A versão Web passa por `VIPERCONNECT_ZAPO_CONNECTION_POLICY`, cujo padrão é
-`WA_VERSION`, exportado pelo SDK instalado (`zapo-js` 1.12.0 nesta atualização,
-Web `2.3000.1054821409`). Não há uma revisão Web duplicada no ViperConnect:
+`WA_VERSION`, exportado pelo SDK instalado (`zapo-js` 1.12.2 nesta atualização,
+Web `2.3000.1055156383`). Não há uma revisão Web duplicada no ViperConnect:
 atualizar o SDK atualiza o padrão, sem buscar uma versão na rede a cada conexão.
 Web usa `recoverFromClientTooOld=true`: a Zapo busca a revisão atual após 405
 e recupera o mesmo cliente. O ViperConnect retém lease/geração por até 45s,
@@ -239,6 +239,22 @@ yarn build
 Ao final, executar a suite completa. Nao reduzir cobertura, nao remover teste Baileys para fazer a Zapo passar e nao mockar o proprio mapper sob teste.
 
 ## Matriz de entrega
+
+Atualização 1.12.2: envelopes `audioStickerMessage`/`lottieStickerMessage` são
+normalizados também pela Uno, com citação, expiração e áudio preservados pelo
+WAProto/AMQP. O áudio aninhado usa download SDK separado (máximo 16 MiB), objeto
+de mídia distinto e o mesmo ID público da mensagem. O webhook não emite uma
+segunda mensagem de áudio. Falhas do componente de áudio são explícitas e não
+descartam a imagem. Contrato e limites, inclusive envio tipado sem montagem
+automática do envelope: [webhooks](../docs-site/guide/webhooks.md#figurinhas-com-áudio).
+`sender_drop` é tratado como indisponível, sem solicitar reenvio no SDK.
+
+Escopo definido pelo usuário em 29/11/2026: figurinhas com áudio são tratadas
+somente na recepção/webhook nesta etapa. **Pendente para implementação futura:**
+envio combinado pela API, com contrato de entrada, montagem do envelope oficial
+e validação real de envio. O campo de saída `sticker.audio` não anuncia uma
+capacidade de envio já implementada. A validação de recebimento real e o player
+do consumidor continuam sendo verificações separadas.
 
 Estados permitidos: `nao iniciado`, `adapter`, `testado`, `documentado`, `concluido`, `sem capability`.
 

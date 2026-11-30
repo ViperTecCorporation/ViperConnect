@@ -1,4 +1,4 @@
-import { t } from './i18n.js?v=4.0.44-e1c66bfd';
+import { t } from './i18n.js?v=4.0.45-e1c66bfd';
 export class ApiError extends Error {
     get code() {
         const value = this.payload;

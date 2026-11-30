@@ -57,7 +57,7 @@ por família, Coturn e os testes de aceite estão em
 
 ## Chamadas e transferências entre ramais
 
-O coordenador interno em desenvolvimento conecta ramais manuais habilitados
+O coordenador interno incluído no VoIP 0.1.73/ViperConnect 4.0.45 conecta ramais manuais habilitados
 da mesma empresa habilitada: **SIP/UDP ↔ WebRTC/Web/nativo**, além dos pares
 SIP ↔ SIP e WebRTC ↔ WebRTC. Não exige linha WhatsApp. Ramais automáticos Zapo
 mantêm seu fluxo externo; autenticação, registro e conectividade de mídia
@@ -93,6 +93,23 @@ Chatwoot/IA por linha numa chamada sem linha WhatsApp.
 O tap usa PCM de 16 kHz, silêncio para uma ponta ausente e dois buffers de
 500 ms (~64 KB somados); esse valor não inclui codecs, writer nem RAM total.
 Falha na gravação não deve derrubar a voz.
+
+Para receber a gravação interna no ViperChat, use a integração **por empresa**
+com webhook habilitado e artefatos no modo `webhook`. A gravação pronta gera
+`call.artifacts.updated`, com `direction=internal`; o ViperChat busca o áudio
+pela rota autenticada do registro e o mantém na telefonia/histórico. Não cria
+conversa ou bolha WhatsApp para ramais. O modo legado por linha não substitui
+essa configuração para uma chamada sem linha WhatsApp. Depende também do
+consumidor ViperChat atualizado e das permissões da empresa.
+
+Com o áudio finalizado e recebido, o administrador pode ouvi-lo e baixá-lo em
+**Telefonia → Chamadas e gravações** na central e no **relatório de telefonia**
+do ViperChat, abrindo os artefatos da chamada. O relatório do ViperChat exige
+administrador da conta e obtém o arquivo por uma rota autenticada; não expõe
+URL pública do storage. O arquivo da central segue sua retenção configurada;
+a cópia recebida no ViperChat usa o armazenamento do próprio ViperChat.
+Disponibilidade de webhook não comprova entrega: após atualizar, valide uma
+chamada interna encerrada, o áudio nos dois painéis e o download administrativo.
 
 O bootstrap expõe `router.internalCalls` para bloquear restore/reinício com
 chamadas internas, inclusive sem registro momentâneo. Testes sintéticos e WAV

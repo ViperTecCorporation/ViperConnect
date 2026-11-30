@@ -1,10 +1,17 @@
 # ViperERP ↔ ViperConnect: contrato aditivo de contatos v1
 
-Estado: implementação e validação locais concluídas em 27/11/2026. Publicar
-o código no Git não significa disponibilizar a API ou implantar em produção.
+Estado: implementação e validação locais concluídas em 27/11/2026, incluídas
+na release 4.0.45. Publicar código/imagem não implica aplicação em produção
+nem homologação do consumidor ERP; o operador precisa atualizar a instância.
 Este arquivo é o artefato compartilhado de coordenação. Não altera o ViperERP.
 
 ## Decisões de segurança
+
+A contagem do GET antigo (`total_count`, `raw_total_count`, `ignored_count`)
+descreve o cache canônico/bruto da sessão, não o tamanho da página ou uma
+agenda completa comprovada do aparelho. No delta v1, o progresso é definido
+pelo cursor/checkpoint confirmado, não por essa contagem; tombstones não são
+novos contatos ativos nem autorização para apagar dados no ERP.
 
 - Rotas antigas de listagem/verificação/importação permanecem inalteradas.
 - A v1 de replicação confiável é **Zapo + SQLite**, no worker dono. Redis não
@@ -146,6 +153,7 @@ Limites e próximas entregas (não anunciar como suportados):
    em transação local, ignorar exclusões para apagar e não produzir outbound
    a partir da replicação. Revalidar escopo/configuração ao receber 409;
    refazer carga inicial em 410, sem apagar registros locais.
-4. **Publicação/homologação:** sem deploy, restart ou nova tag nesta entrega.
-   Estas rotas só estarão disponíveis numa instância após publicação/aplicação
-   autorizada da nova compilação. Testes sintéticos não comprovam implantação.
+4. **Publicação/homologação:** incorporado na release 4.0.45; aplicação pelo
+   operador e homologação do consumidor ERP continuam pendentes. As evidências
+   acima correspondem à entrega original de 27/11. Nenhum deploy ou restart
+   acompanha a publicação da imagem. Testes sintéticos não comprovam implantação.

@@ -1,5 +1,82 @@
 # Webhooks
 
+## Figurinhas com áudio
+
+**Escopo definido em 29/11/2026:** nesta etapa, o suporte é somente para
+**receber a figurinha com áudio e disponibilizar os dois componentes no webhook**.
+O envio de figurinha com áudio pela API fica fora desta etapa e registrado como
+pendência para uma implementação futura. Isso não substitui a validação real de
+recebimento nem o suporte de reprodução no consumidor.
+
+A Zapo 1.12.2 reconhece `audioStickerMessage` e `lottieStickerMessage`.
+A Uno entrega **uma mensagem `type=sticker`**, nunca uma bolha extra de áudio.
+O áudio opcional chega em `sticker.audio`, após download/descriptografia pela
+Zapo e persistência no mesmo storage de mídia da sessão (local ou S3):
+
+```json
+{
+  "id": "UUID_UNOAPI",
+  "provider_message_id": "ID_PROVIDER",
+  "type": "sticker",
+  "sticker": {
+    "id": "999123456789/UUID_UNOAPI",
+    "mime_type": "image/webp",
+    "url": "https://media.example.test/sticker.webp",
+    "animated": true,
+    "audio": {
+      "available": true,
+      "id": "999123456789/UUID_UNOAPI-sticker-audio",
+      "mime_type": "audio/ogg",
+      "url": "https://media.example.test/sticker-audio.ogg",
+      "filename": "UUID_UNOAPI-sticker-audio.ogg",
+      "file_size": 12345,
+      "seconds": 3
+    }
+  }
+}
+```
+
+Esse é um item de `value.messages`; ecos próprios preservam o mesmo objeto
+em `value.message_echoes`/`field=smb_message_echoes` para ViperChat. As regras
+existentes de autenticação, seleção de sessão, filtros de webhook, fila, IDs,
+histórico e TTL de mídia continuam. Não exige ENV ou permissão extra. URLs do
+S3 são assinadas (sete dias); o ID resolve pelos endpoints de mídia existentes,
+enquanto o objeto existir. O ID do áudio é distinto para não sobrescrever a
+imagem. Deduplicar **mensagem** por sessão/ID e **arquivos** separadamente por
+ID ou hash de cada componente, não apenas pela imagem da figurinha.
+
+Áudio ausente no provider significa campo `audio` ausente. Falha de download,
+incluindo tamanho acima de 16 MiB, produz
+`audio: {"available":false,"error":"download_failed"}`. Falha ao salvar produz
+`storage_failed`; nesses casos não há URL nem bytes parciais no webhook e a
+figurinha visual continua. Não há retry/reupload independente automático do
+áudio, transcrição ou reprodução automática. `seconds` é opcional; `sha256`
+segue `WEBHOOK_INCLUDE_MEDIA_DATA`. Não são expostos media keys, URLs CDN
+criptografadas, Base64 nem buffers. Cada componente mantém seu MIME original.
+`animated` preserva a marca do provider; `is_lottie=true` exige renderer Lottie
+no consumidor e não converte o arquivo em WebP. O adaptador Typebot estrito
+omite `audio`, `animated` e `is_lottie`, mantendo a figurinha visual anterior.
+
+**Limite de envio:** `sticker.link`/`base64` continuam enviando a figurinha
+visual; não montam uma figurinha com áudio. O SDK novo corrige envelopes raw,
+mas sua API tipada não cria o wrapper automaticamente. Não há nesta entrega
+um composer HTTP de figurinha+áudio. Reprodução na bolha e cache/dedupe nativo
+dependem de suporte no ViperChat. Testes sintéticos cobrem o pipeline local;
+isso não comprova recepção de uma figurinha real nem publicação em produção.
+
+Referências: [release 1.12.2](https://github.com/vinikjkkj/zapo/releases/tag/v1.12.2)
+e [correção de envelopes](https://github.com/vinikjkkj/zapo/pull/353).
+
+### Pendência futura: envio de figurinha com áudio
+
+- [ ] Implementar o envio combinado pela API: definir e documentar o payload,
+  preparar/enviar imagem e áudio no envelope oficial e cobrir IDs, ecos,
+  citações/expiração e falhas com testes sintéticos e envio real.
+
+Essa pendência não foi implementada nem está incluída no escopo atual de
+recebimento/webhook. Não usar `sticker.audio` recebido no webhook como um
+contrato de envio já disponível.
+
 ## Horários de entrega e leitura Zapo
 
 Nos recibos Zapo, `statuses[].timestamp` transporta o horário explícito da

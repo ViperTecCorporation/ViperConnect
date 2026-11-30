@@ -63,6 +63,7 @@ import { decryptZapoPollVoteWithJidFallback } from './zapo/zapo_poll_addon_decry
 import { createZapoProxyOptions } from './zapo/zapo_proxy'
 import { isZapoOwnershipConflict, zapoReconnectDelay } from './zapo/zapo_reconnect_policy'
 import { reviveZapoMediaBinaryFields } from './zapo/zapo_media'
+import { downloadZapoStickerAudio } from './zapo/zapo_audio_sticker'
 import { zapoMediaOptions } from './zapo/zapo_media_processor'
 import { downloadZapoMediaBytes } from './zapo/zapo_media_reupload'
 import { ZapoContactBook } from './zapo/zapo_contact_book'
@@ -1427,6 +1428,7 @@ export class ClientZapo implements Client {
       retryContext: { key: event?.key || value.key },
     })
     value.__unoapiMediaBytes = Buffer.from(bytes)
+    await downloadZapoStickerAudio(this.phone, value, this.socket.message)
     return enriched
   }
 

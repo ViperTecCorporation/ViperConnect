@@ -1941,6 +1941,22 @@ describe('ClientZapo', () => {
     expect(normalized.message.imageMessage.url).toBeUndefined()
   })
 
+  test('downloads both objects of an audio sticker through SDK metadata, including nested replay envelopes', async () => {
+    client.message.downloadBytes.mockResolvedValueOnce(Buffer.from('WEBP')).mockResolvedValueOnce(Buffer.from('OggS'))
+    await service.connect(1)
+    const normalized: any = await service.getMessageMetadata({
+      key: { id: 'audio-sticker-provider', remoteJid: '111@lid', fromMe: true },
+      message: { ephemeralMessage: { message: { audioStickerMessage: { message: { stickerMessage: {
+        mimetype: 'image/webp', directPath: '/sticker', mediaKey: Buffer.alloc(32, 1),
+        audioMessage: { mimetype: 'audio/ogg', directPath: '/audio', mediaKey: Buffer.alloc(32, 2), seconds: 2 },
+      } } } } } },
+    })
+    expect(client.message.downloadBytes).toHaveBeenCalledTimes(2)
+    expect(client.message.downloadBytes).toHaveBeenNthCalledWith(2, { audioMessage: expect.objectContaining({ directPath: '/audio', mediaKey: Buffer.alloc(32, 2) }) }, { maxBytes: 16 * 1024 * 1024 })
+    expect(normalized.__unoapiMediaBytes).toEqual(Buffer.from('WEBP'))
+    expect(normalized.__unoapiStickerAudioBytes).toEqual(Buffer.from('OggS'))
+  })
+
   test('decrypts every carousel image and replaces the encrypted CDN URL with the S3 URL', async () => {
     client.message.downloadBytes.mockResolvedValue(Uint8Array.from([10, 20, 30]))
     await service.connect(1)

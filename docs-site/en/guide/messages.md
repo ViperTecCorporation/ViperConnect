@@ -1,5 +1,12 @@
 # Messages
 
+Received audio stickers use the optional [webhook `sticker.audio`](./webhooks#audio-stickers)
+extension. Typed `sticker.link`/`base64` sends remain visual-only; they do not
+automatically combine sticker and audio.
+The scope agreed on 2026-11-29 is reception and webhook delivery only.
+[Sending audio stickers](./webhooks#future-work-sending-audio-stickers) remains
+future work and is not implemented yet.
+
 ## Redis message-copy experiment
 
 A dev prototype, **not wired into application readers/writers**, compares the

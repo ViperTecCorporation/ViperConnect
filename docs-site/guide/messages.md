@@ -401,6 +401,13 @@ Referência: [opções de envio da Zapo](https://zapo.to/en/guides/sending-messa
 
 ## Figurinha, contato e reação
 
+Figurinhas recebidas com áudio têm uma extensão no
+[webhook `sticker.audio`](./webhooks#figurinhas-com-áudio). O envio abaixo
+continua visual: `link`/`base64` não combinam áudio automaticamente.
+Por decisão de escopo em 29/11/2026, receber e encaminhar ao webhook é a etapa
+atual. O [envio de figurinha com áudio](./webhooks#pendência-futura-envio-de-figurinha-com-áudio)
+permanece como pendência futura, ainda não implementada.
+
 Ao compartilhar contatos, os celulares brasileiros no cartão usam o PN canônico
 do mesmo resolvedor de destinatários: cache da sessão primeiro e consulta ao
 WhatsApp quando necessário. Se a identidade confirmada usar oito dígitos locais,

@@ -1,6 +1,6 @@
-import { escapeHtml } from '../core/html.js?v=4.0.44-e1c66bfd';
-import { t } from '../core/i18n.js?v=4.0.44-e1c66bfd';
-import { normalizedStatus } from '../domain/session.js?v=4.0.44-e1c66bfd';
+import { escapeHtml } from '../core/html.js?v=4.0.45-e1c66bfd';
+import { t } from '../core/i18n.js?v=4.0.45-e1c66bfd';
+import { normalizedStatus } from '../domain/session.js?v=4.0.45-e1c66bfd';
 const statusLabels = {
     online: 'Online',
     connecting: 'Conectando',

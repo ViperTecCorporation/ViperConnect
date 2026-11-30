@@ -1,5 +1,78 @@
 # Webhooks
 
+## Audio stickers
+
+**Scope agreed on 2026-11-29:** this phase only covers **receiving an audio
+sticker and delivering both components in the webhook**. Sending audio stickers
+through the API is outside this phase and is tracked as future work. This does
+not replace real-message reception validation or consumer-side playback support.
+
+Zapo 1.12.2 recognizes `audioStickerMessage` and `lottieStickerMessage`.
+Uno delivers **one `type=sticker` message**, not a second audio bubble. The
+optional `sticker.audio` component is separately downloaded/decrypted by Zapo
+and saved in the session's normal local/S3 media storage:
+
+```json
+{
+  "id": "UNO_UUID",
+  "provider_message_id": "PROVIDER_ID",
+  "type": "sticker",
+  "sticker": {
+    "id": "999123456789/UNO_UUID",
+    "mime_type": "image/webp",
+    "url": "https://media.example.test/sticker.webp",
+    "animated": true,
+    "audio": {
+      "available": true,
+      "id": "999123456789/UNO_UUID-sticker-audio",
+      "mime_type": "audio/ogg",
+      "url": "https://media.example.test/sticker-audio.ogg",
+      "filename": "UNO_UUID-sticker-audio.ogg",
+      "file_size": 12345,
+      "seconds": 3
+    }
+  }
+}
+```
+
+This is an item in `value.messages`; own-message echoes preserve the same
+object in `value.message_echoes` with `field=smb_message_echoes` for ViperChat.
+Existing authentication, session scope, webhook filters, queue, IDs, replay
+and media TTL still apply. No new permission or ENV is needed. S3 URLs are
+signed for seven days; the ID works with the existing media endpoints while
+the object exists. The audio ID is distinct so it never overwrites the image.
+Deduplicate messages by session/ID and files separately by each component's
+ID/hash, not by the sticker image alone.
+
+No provider audio means no `audio` field. Download failure, including audio
+above 16 MiB, produces `audio: {"available":false,"error":"download_failed"}`.
+Storage failure produces `storage_failed`. Neither exposes partial bytes/URLs
+nor blocks the visual sticker. There is no independent automatic audio
+retry/reupload, transcription or autoplay. `seconds` is optional; `sha256`
+follows `WEBHOOK_INCLUDE_MEDIA_DATA`. Keys, encrypted CDN URLs, Base64 and
+buffers are never exposed. Each component keeps its MIME. `animated` mirrors
+the provider; `is_lottie=true` needs a consumer-side Lottie renderer and does
+not convert the file to WebP. The strict Typebot adapter removes `audio`,
+`animated` and `is_lottie`, preserving the previous visual sticker behavior.
+
+**Send limitation:** `sticker.link`/`base64` still send the visual sticker only.
+The SDK fixes raw wrapped sends, but its typed API does not automatically build
+the audio wrapper. This delivery adds no HTTP sticker+audio composer. Bubble
+playback and native cache/dedupe need ViperChat support. Synthetic local tests
+do not prove receipt of a real audio sticker or production deployment.
+
+Sources: [1.12.2 release](https://github.com/vinikjkkj/zapo/releases/tag/v1.12.2)
+and [envelope fix](https://github.com/vinikjkkj/zapo/pull/353).
+
+### Future work: sending audio stickers
+
+- [ ] Implement combined API sending: define and document the payload,
+  prepare/send image and audio in the official envelope, and test IDs, echoes,
+  quotes/expiration and failures with synthetic tests and a real send.
+
+This is not implemented or included in the current reception/webhook scope.
+The received webhook's `sticker.audio` object is not an available send contract.
+
 ## Zapo delivery and read occurrence times
 
 For Zapo receipts, `statuses[].timestamp` carries the explicit occurrence time

@@ -26,7 +26,7 @@ POST /v15.0/{session}/messages
 The initial WhatsApp Web version follows this precedence: the session's Manager
 value → owning worker's `ZAPO_WEB_VERSION` → the installed Zapo SDK's `WA_VERSION`.
 A blank Manager value inherits the worker; an unset/blank ENV inherits the SDK.
-In Zapo 1.12.0 this is `2.3000.1054821409`: upgrading the dependency updates the
+In Zapo 1.12.2 this is `2.3000.1055156383`: upgrading the dependency updates the
 default without another revision pinned in ViperConnect or a network lookup on
 each connection. Existing overrides are preserved: leave both the session field
 and ENV blank to follow the SDK. This is neither the product's `4.x` version nor

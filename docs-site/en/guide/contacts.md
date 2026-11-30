@@ -1,8 +1,23 @@
 # Contacts
 
+## Cache counts and ERP progress
+
+`GET /{phone}/contacts` retains `total_count` for canonical LID contacts in the
+session, `raw_total_count` for raw records and `ignored_count` for excluded
+aliases/non-canonical records. The total is not the current page length or a
+sum across sessions. The panel requests a minimal page to show this total;
+failure leaves the count unknown rather than zero.
+
+These counts describe the observed cache, not proof of the phone's complete
+address book. ViperERP must use the snapshot/delta from `contacts/changes`,
+persist each page before its checkpoint, and track progress through that feed.
+Do not count tombstones as active contacts or use legacy counts as a cursor,
+proof of completed synchronization or authorization to delete ERP records.
+
 ## Safe replication v1 (ViperERP)
 
-Additive local contract, not published/deployed. Existing routes are unchanged.
+Additive contract included in version 4.0.45; applying the image is required.
+Publication does not prove deployment or ViperERP acceptance. Existing routes are unchanged.
 With the normal API token in `Authorization` and session access, call
 `GET /{phone}/contacts/capabilities`: `read`/`delta` describe the new routes,
 not the old directory. Only Zapo + SQLite supports v1; Redis reports false/501,

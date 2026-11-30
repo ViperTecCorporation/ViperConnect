@@ -16,7 +16,7 @@ administrator does not need per-customer code exceptions.
 
 ## Calls and transfers between extensions
 
-The internal coordinator under development connects enabled manual extensions
+The internal coordinator included in VoIP 0.1.73/ViperConnect 4.0.45 connects enabled manual extensions
 in the same enabled company: **SIP/UDP ↔ WebRTC/Web/native**, as well as
 SIP ↔ SIP and WebRTC ↔ WebRTC. No WhatsApp line is required. Automatic Zapo
 extensions keep their external routing. Authentication, registration and media
@@ -51,6 +51,23 @@ same. A call without a WhatsApp line does not automatically use line-specific
 Chatwoot/AI forwarding. The tap uses 16 kHz PCM, silence for an absent side
 and two bounded 500 ms buffers (~64 KB total), excluding codecs, writer and
 total call RAM. Recording failure must not tear down voice.
+
+To receive internal recordings in ViperChat, enable the **company-scoped**
+webhook integration with artifact delivery set to `webhook`. Recording completion
+emits `call.artifacts.updated` with `direction=internal`; ViperChat fetches the
+audio through the authenticated record endpoint and keeps it in telephony/history.
+It does not create WhatsApp conversations or bubbles for extension numbers.
+Legacy line-scoped notes do not replace this configuration for a line-free call.
+An updated ViperChat consumer and company authorization are also required.
+
+After the recording is finalized and received, administrators can listen and
+download in the central's **Telephony → Calls and recordings** panel and in
+ViperChat's **telephony report**, by opening the call artifacts. ViperChat's
+report requires an account administrator and fetches the file through an
+authenticated endpoint, without exposing a public storage URL. The central
+file follows its configured retention; ViperChat stores its received copy in
+its own storage. Webhook support does not prove delivery: after updating,
+validate a completed internal call, audio in both panels and administrator download.
 
 Bootstrap exposes `router.internalCalls` so restore/restart also blocks internal
 calls, including temporary missing registrations. Synthetic and WAV tests

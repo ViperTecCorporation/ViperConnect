@@ -104,6 +104,12 @@ const normalizePayloadForTypebot = (payload: any, phone: string) => {
         for (const mt of mediaTypes) {
           if (mm[mt]) {
             const media = { ...mm[mt] }
+            // ViperConnect audio-sticker extensions are not part of Typebot's strict media schema.
+            if (mt === 'sticker') {
+              delete media.audio
+              delete media.animated
+              delete media.is_lottie
+            }
             const rawId = `${media.id || ''}`
             const cleanUuid = rawId.includes('/') ? rawId.split('/').pop() : rawId
             // Preservar phone no id para poder resolver download: formata phone-uuid

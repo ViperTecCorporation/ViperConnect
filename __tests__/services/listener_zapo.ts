@@ -11,6 +11,7 @@ import { MessageFilter } from '../../src/services/message_filter'
 import { getPollState, setPollState } from '../../src/services/redis'
 import { zapoStoreRegistry } from '../../src/services/zapo/zapo_store_registry'
 import { toUnoReceiptUpdates } from '../../src/services/zapo/zapo_events'
+import { getBinMessage } from '../../src/services/transformer/message_type'
 
 jest.mock('../../src/services/redis', () => ({
   ...jest.requireActual('../../src/services/redis'),
@@ -102,6 +103,31 @@ describe('ListenerZapo', () => {
     )
     expect(payload.entry[0].changes[0].value.messages[0].id).not.toBe('3EB0ZAPO')
     expect(payload.entry[0].changes[0].value.messages[0].provider_message_id).toBe('3EB0ZAPO')
+  })
+
+  test.each([false, true])('audio sticker pipeline keeps one ID/message (fromMe=%s), including replay and duplicate events', async fromMe => {
+    ;(store.dataStore.loadUnoId as jest.Mock).mockImplementation(async id => id === 'audio-sticker-provider' ? 'uno-audio-sticker' : undefined)
+    ;(store.mediaStore.saveDownloadedMedia as jest.Mock).mockImplementation(async message => {
+      getBinMessage(message)!.message.url = 'https://media.example.test/sticker.webp'
+      return message
+    })
+    ;(store.mediaStore.getFilePath as jest.Mock).mockImplementation((p, id) => `${p}/${id}.ogg`)
+    ;(store.mediaStore.getFileUrl as jest.Mock).mockImplementation(async path => `https://media.example.test/${path}`)
+    ;(store.mediaStore.saveMediaBuffer as jest.Mock).mockResolvedValue(true)
+    const original = { key: { id: 'audio-sticker-provider', remoteJid: '123@lid', remoteJidAlt: '5511999999999@s.whatsapp.net', fromMe },
+      message: { audioStickerMessage: { message: { stickerMessage: { mimetype: 'image/webp', audioMessage: { mimetype: 'audio/ogg', seconds: 2 }, contextInfo: { stanzaId: 'quoted' } } } } },
+      __unoapiMediaBytes: Buffer.from('WEBP'), __unoapiStickerAudioBytes: Buffer.from('OggS'), messageTimestamp: 1795000000 }
+    await service.process('5511888888888', [original], 'append')
+    await service.process('5511888888888', [original], 'notify')
+    expect(outgoing.send).toHaveBeenCalledTimes(1)
+    const messages = (outgoing.send as jest.Mock).mock.calls[0][1].entry[0].changes[0].value.messages
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatchObject({ id: 'uno-audio-sticker', provider_message_id: 'audio-sticker-provider', type: 'sticker',
+      sticker: { url: 'https://media.example.test/sticker.webp', audio: { available: true, id: '5511888888888/uno-audio-sticker-sticker-audio' } } })
+    const persisted = (store.dataStore.setMessage as jest.Mock).mock.calls[0][1]
+    expect(persisted).not.toHaveProperty('__unoapiStickerAudioBytes')
+    expect(persisted).not.toHaveProperty('__unoapiMediaBytes')
+    expect(original.key.id).toBe('audio-sticker-provider')
   })
 
   test('preserves location labels and existing UnoID, suppressing repeated delivery', async () => {
