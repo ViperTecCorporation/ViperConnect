@@ -1,10 +1,10 @@
-import { escapeHtml as esc } from '../core/html.js?v=4.0.45-e1c66bfd';
-import { openProfileMap, profileMapControls } from './profile_map.js?v=4.0.45-e1c66bfd';
-import { renderProfileHours } from './profile_hours.js?v=4.0.45-e1c66bfd';
-import { renderAccountEmail, accountEmailRequest } from './profile_email.js?v=4.0.45-e1c66bfd';
-import { accountEmailError, accountEmailFeedback } from './profile_email_feedback.js?v=4.0.45-e1c66bfd';
-import { renderPrivacy, privacyCommands } from './profile_privacy.js?v=4.0.45-e1c66bfd';
-import { bindPrivacyListModals } from './privacy_list_modal.js?v=4.0.45-e1c66bfd';
+import { escapeHtml as esc } from '../core/html.js?v=4.0.46-e1c66bfd';
+import { openProfileMap, profileMapControls } from './profile_map.js?v=4.0.46-e1c66bfd';
+import { renderProfileHours } from './profile_hours.js?v=4.0.46-e1c66bfd';
+import { renderAccountEmail, accountEmailRequest } from './profile_email.js?v=4.0.46-e1c66bfd';
+import { accountEmailError, accountEmailFeedback } from './profile_email_feedback.js?v=4.0.46-e1c66bfd';
+import { renderPrivacy, privacyCommands } from './profile_privacy.js?v=4.0.46-e1c66bfd';
+import { bindPrivacyListModals } from './privacy_list_modal.js?v=4.0.46-e1c66bfd';
 const days = [['sun', 'Domingo'], ['mon', 'Segunda'], ['tue', 'Terça'], ['wed', 'Quarta'], ['thu', 'Quinta'], ['fri', 'Sexta'], ['sat', 'Sábado']];
 const time = (v) => v === undefined ? '' : `${Math.floor(v / 60)}`.padStart(2, '0') + ':' + `${v % 60}`.padStart(2, '0');
 const field = (name, label, value, extra = '') => `<label class="field"><span class="field-label">${esc(label)}</span><input name="${name}" value="${esc(String(value ?? ''))}" ${extra}></label>`;

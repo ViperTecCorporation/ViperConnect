@@ -1,5 +1,10 @@
 # ViperConnect 4.0.45 — Zapo, contatos ERP e telefonia integrada
 
+> Não aplicar esta tag: a validação integrada bloqueou a imagem unificada
+> antes da publicação por uma corrida no histórico JSON do VoIP. A versão
+> corrigida é a [4.0.46](release-4.0.46.md), com VoIP 0.1.74. O restante deste
+> documento preserva o inventário e a preparação histórica da 4.0.45.
+
 Imagem unificada: `ghcr.io/viperteccorporation/viperconnect:4.0.45`.
 Documentação: `ghcr.io/viperteccorporation/viperconnect-docs:4.0.45`.
 VoIP **0.1.73**, fixado em `6efb7ccdcaf8fb8dab32698be134c2d3823f4fc7`;

@@ -1,8 +1,8 @@
-import { ApiError } from '../core/api.js?v=4.0.45-e1c66bfd';
-import { escapeHtml } from '../core/html.js?v=4.0.45-e1c66bfd';
-import { icon } from '../components/icons.js?v=4.0.45-e1c66bfd';
-import { composerPayload, mergeConversationMessages } from '../domain/session_messages.js?v=4.0.45-e1c66bfd';
-import { conversationAvatar, conversationCard, messageBubble } from './session_messages_render.js?v=4.0.45-e1c66bfd';
+import { ApiError } from '../core/api.js?v=4.0.46-e1c66bfd';
+import { escapeHtml } from '../core/html.js?v=4.0.46-e1c66bfd';
+import { icon } from '../components/icons.js?v=4.0.46-e1c66bfd';
+import { composerPayload, mergeConversationMessages } from '../domain/session_messages.js?v=4.0.46-e1c66bfd';
+import { conversationAvatar, conversationCard, messageBubble } from './session_messages_render.js?v=4.0.46-e1c66bfd';
 export class SessionMessagesPanel {
     constructor(api, root) {
         this.api = api;

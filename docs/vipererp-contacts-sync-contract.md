@@ -1,7 +1,7 @@
 # ViperERP ↔ ViperConnect: contrato aditivo de contatos v1
 
 Estado: implementação e validação locais concluídas em 27/11/2026, incluídas
-na release 4.0.45. Publicar código/imagem não implica aplicação em produção
+na release 4.0.46. Publicar código/imagem não implica aplicação em produção
 nem homologação do consumidor ERP; o operador precisa atualizar a instância.
 Este arquivo é o artefato compartilhado de coordenação. Não altera o ViperERP.
 
@@ -153,7 +153,7 @@ Limites e próximas entregas (não anunciar como suportados):
    em transação local, ignorar exclusões para apagar e não produzir outbound
    a partir da replicação. Revalidar escopo/configuração ao receber 409;
    refazer carga inicial em 410, sem apagar registros locais.
-4. **Publicação/homologação:** incorporado na release 4.0.45; aplicação pelo
+4. **Publicação/homologação:** incorporado na release 4.0.46; aplicação pelo
    operador e homologação do consumidor ERP continuam pendentes. As evidências
    acima correspondem à entrega original de 27/11. Nenhum deploy ou restart
    acompanha a publicação da imagem. Testes sintéticos não comprovam implantação.

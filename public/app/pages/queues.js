@@ -1,10 +1,10 @@
-import { renderInfoTooltip } from '../components/form_controls.js?v=4.0.45-e1c66bfd';
-import { icon } from '../components/icons.js?v=4.0.45-e1c66bfd';
-import { renderModal } from '../components/modal.js?v=4.0.45-e1c66bfd';
-import { escapeHtml } from '../core/html.js?v=4.0.45-e1c66bfd';
-import { formatNumber, t } from '../core/i18n.js?v=4.0.45-e1c66bfd';
-import { sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.45-e1c66bfd';
-import { parseRabbitQueueName, rabbitQueueScopeLabels } from '../domain/rabbit_queue.js?v=4.0.45-e1c66bfd';
+import { renderInfoTooltip } from '../components/form_controls.js?v=4.0.46-e1c66bfd';
+import { icon } from '../components/icons.js?v=4.0.46-e1c66bfd';
+import { renderModal } from '../components/modal.js?v=4.0.46-e1c66bfd';
+import { escapeHtml } from '../core/html.js?v=4.0.46-e1c66bfd';
+import { formatNumber, t } from '../core/i18n.js?v=4.0.46-e1c66bfd';
+import { sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.46-e1c66bfd';
+import { parseRabbitQueueName, rabbitQueueScopeLabels } from '../domain/rabbit_queue.js?v=4.0.46-e1c66bfd';
 export const queueDescriptionKey = (name) => {
     if (parseRabbitQueueName(name).family === 'voip_webhooks')
         return 'Eventos VoIP para o ViperChat. Retentativas persistem na outbox do serviço; esta tela é somente leitura.';

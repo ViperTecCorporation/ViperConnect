@@ -86,21 +86,26 @@ vazios; atualizar a dependência não apaga overrides existentes. Com recuperaç
 ativa, a versão manual é inicial, não um pin absoluto. Veja
 [versão e reconexão](/guide/concepts#versão-whatsapp-e-reconexão).
 
-## Versão 4.0.45
+## Versão 4.0.46
 
-Integra **Zapo 1.12.2**, plugin **1.0.0-viper.7** e **VoIP 0.1.73**, fixado
-na revisão `6efb7ccdcaf8fb8dab32698be134c2d3823f4fc7`. Inclui contagem do cache
+Integra **Zapo 1.12.2**, plugin **1.0.0-viper.7** e **VoIP 0.1.74**, fixado
+na revisão `3106becc02063c0aa556030540463e1cdbdafb16`. Inclui contagem do cache
 de contatos e replicação SQLite para ViperERP, backup em worker thread,
 recepção/webhook de sticker com áudio e chamadas/gravação/transferência cega
 entre ramais SIP e WebRTC. Envio de sticker com áudio permanece futuro.
 
-Use `ghcr.io/viperteccorporation/viperconnect:4.0.45` em todos os papéis da
-stack e `ghcr.io/viperteccorporation/viperconnect-docs:4.0.45` para o site.
+Use `ghcr.io/viperteccorporation/viperconnect:4.0.46` em todos os papéis da
+stack e `ghcr.io/viperteccorporation/viperconnect-docs:4.0.46` para o site.
 Antes de aplicar, confira os workflows e a
-[conferência dos 12 hostpaths de código](https://github.com/ViperTecCorporation/ViperConnect/blob/v4.0.45/docs/release-4.0.45.md).
+[conferência dos 12 hostpaths de código](https://github.com/ViperTecCorporation/ViperConnect/blob/v4.0.46/docs/release-4.0.46.md).
 Essas correções estão no código da imagem nova: não a sobreponha com os
 overlays antigos. Preserve volumes SQLite, Redis e VoIP. Publicação não faz
 deploy, não instala o agente de controle de serviços e não homologa aparelhos.
+
+A imagem unificada 4.0.45 foi bloqueada pela validação de gravação antes da
+publicação. Use a 4.0.46: o backend opcional de histórico JSON no VoIP agora
+publica o arquivo completo por substituição atômica, sem expor escrita parcial
+às consultas. O backend padrão SQLite não usa essa escrita JSON.
 
 ## Versão 4.0.44
 

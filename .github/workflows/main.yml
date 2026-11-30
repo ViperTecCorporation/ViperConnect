@@ -6,7 +6,7 @@ on:
       voip_ref:
         description: Ref do código de telefonia incorporado na imagem única
         required: false
-        default: 6efb7ccdcaf8fb8dab32698be134c2d3823f4fc7
+        default: 3106becc02063c0aa556030540463e1cdbdafb16
   push:
     branches:  [ main develop ]
     tags:
@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ViperTecCorporation/viperconnect-voip-service
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.voip_ref || '6efb7ccdcaf8fb8dab32698be134c2d3823f4fc7' }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.voip_ref || '3106becc02063c0aa556030540463e1cdbdafb16' }}
           token: ${{ secrets.VOIP_REPOSITORY_TOKEN || github.token }}
           path: _build/voip-service
 
@@ -74,8 +74,15 @@ jobs:
           cache: npm
           cache-dependency-path: _build/voip-service/package-lock.json
 
+      - name: Install FFmpeg for integrated recording validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Validate exact telephony source
         working-directory: _build/voip-service
+        env:
+          VOIP_TEST_FFMPEG_REQUIRED: "1"
         run: |
           npm ci
           npm run typecheck
