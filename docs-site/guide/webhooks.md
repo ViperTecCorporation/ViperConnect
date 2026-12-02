@@ -1,5 +1,43 @@
 # Webhooks
 
+## Isolamento de entrega e diagnóstico de atraso
+
+O broker roteia entregas ao vivo para 16 filas duráveis fixas
+`outgoing.live.0` a `outgoing.live.15`, escolhidas pelo hash da sessão, nunca do
+contato. Cada fila consome serialmente. Um limite compartilhado por processo
+mantém no máximo `min(16, UNOAPI_QUEUE_OUTGOING_PREFETCH)` entregas HTTP ativas
+(padrão quatro), sem multiplicar a concorrência por fila. O roteador global
+trabalha com prefetch um e não faz HTTP. Histórico permanece nas filas próprias.
+Colisões de hash podem compartilhar uma faixa; não é uma quota estrita por conta
+ViperChat nem uma promessa de ordenação global entre processos ou retries.
+
+O envelope, IDs públicos, filtros, credenciais atuais, confirmação de publicação
+e orçamento de retries são preservados. Roteamento não conta como tentativa HTTP.
+O timeout do consumidor de webhook cancela o sinal HTTP e bloqueia publicações/HTTP tardios
+do mesmo contexto. Outros consumidores mantêm sua semântica anterior de timeout,
+sem cancelar callbacks duradouros do SDK. Contextos finalizados não contaminam
+o horário ou trace de eventos novos. Operações externas sem cancelamento ainda podem
+terminar internamente; aceite anterior pelo destinatário não pode ser desfeito.
+O transporte continua pelo menos uma vez e o receptor deve deduplicar pelo ID.
+
+Nas entregas AMQP, três headers opcionais permitem diagnóstico sem conteúdo:
+
+- `X-ViperConnect-First-Queued-At`: epoch em milissegundos da primeira publicação,
+  preservado durante fanout e retries; não é o horário original do WhatsApp.
+- `X-ViperConnect-Queue-Lane`: `live` ou `history`.
+- `X-ViperConnect-Trace-Id`: UUID operacional, sem telefone, token ou ID do contato.
+
+Conflito com um header de autenticação configurado mantém a autenticação e omite
+a telemetria. O ViperChat só aceita esses dados no webhook UnoAPI autenticado.
+Histórico não deve gerar alerta de atraso de atendimento ao vivo. HTTP 200 é
+aceite do webhook, não prova de mensagem exibida, áudio reproduzido ou fila vazia.
+
+**Implantação:** atualizar o broker de forma coordenada, preservando filas globais,
+histórico, retries e novas faixas. Não subir um broker antigo em paralelo supondo
+que ele conhece as faixas. Antes de rollback para imagem antiga, drenar as novas
+faixas ou manter um consumidor compatível; não purgar nem republicar os jobs.
+Mudanças locais e testes sintéticos não equivalem a deploy ou homologação real.
+
 ## Figurinhas com áudio
 
 **Escopo definido em 29/11/2026:** nesta etapa, o suporte é somente para
@@ -439,6 +477,48 @@ mensagem de texto explícita:
 ```
 
 ## Segurança e entrega
+
+### Consultas de identidade durante sincronização
+
+No backend SQLite, as consultas locais rápidas necessárias à entrega (incluindo
+a resolução PN/LID para a blacklist) usam uma fila interna por worker,
+`unoapi.session-storage.<owner>.identity`, com prefetch 1. Preparação de mídia,
+consultas de listagem e todas as mutações permanecem na fila serial original.
+A fila exclusiva recusa operações fora da lista de leituras permitidas e mantém
+as verificações de owner, geração, prazo de leitura e migração/restauração.
+Não há fallback para liberar uma entrega quando a blacklist não pode ser consultada.
+
+Buscas equivalentes por telefone são deduplicadas somente dentro da resolução
+atual. Não existe cache de bloqueio/ausência entre eventos: alterações de outra
+réplica continuam sendo observadas. Nenhuma identidade é inferida dos dígitos do LID.
+
+Atualize primeiro os workers de storage e confira o consumidor da fila `.identity`;
+depois atualize broker e HTTP. Não remova consumidores antigos durante a drenagem.
+Rollback de produtores pode voltar à fila original, mas mantenha o consumidor
+novo até a fila `.identity` não ter mensagens prontas ou em andamento. Não purgue
+nem mova jobs. Não muda o contrato HTTP, os IDs ou o orçamento de retries.
+O isolamento não resolve falhas S3 de assinatura nem comprova exibição no aparelho.
+
+As leituras locais de metadata `data.loadMediaPayload` e `data.getImageUrl`
+também usam a fila rápida, inclusive no serviço HTTP. Isso não inclui preparar,
+baixar ou enviar mídia, nem consultas de grupo que possam acessar a rede ou
+gravar cache; essas operações continuam na fila original.
+
+Na entrega ao ViperChat/Chatwoot, uma mensagem image/audio/video/document/sticker
+precisa conter o objeto de mídia e seu `id` não vazio. Um evento incompleto
+falha antes do POST com `webhook_media_payload_incomplete`; não é convertido
+em texto nem aceito como entrega concluída. A fila conserva o orçamento normal
+de tentativas, sem replay adicional. Placeholders view-once e falha do áudio
+opcional de figurinha não exigem download nem uma segunda mensagem. Essa guarda
+valida o contrato; não comprova disponibilidade do arquivo no bucket.
+
+O enriquecimento auxiliar de cache de contatos não aguarda mais na entrega HTTP.
+Ele executa serialmente em uma fila local de no máximo 16 tarefas, retendo só
+identificadores e nomes necessários ao cache, nunca o payload completo de mídia.
+Em saturação ou reinício, essa atualização derivada pode ser dispensada; mensagens,
+recibos, decisões de blacklist e dados canônicos não usam essa fila. A verificação
+de bloqueio continua obrigatória e falhas HTTP continuam retornando normalmente.
+Não há replay ou retry de mensagem por falha desse cache opcional.
 
 - Use HTTPS e valide o token no cabeçalho configurado.
 - Retorne `2xx` antes de executar tarefas demoradas.

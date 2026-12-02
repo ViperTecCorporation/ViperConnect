@@ -15,7 +15,10 @@ import { acquireWebhookCircuitProbe, isWebhookCircuitOpen, isWebhookCircuitRecov
 import { WebhookCircuitOpenError } from './webhook_circuit_breaker'
 import { payloadLogSummary } from './payload_log_summary'
 import { webhookErrorBodySummary } from './webhook_error_summary'
+import { webhookContactCacheQueue } from './webhook_contact_cache_queue'
 import { removeProviderMessageIds } from './messages/provider_message_identity'
+import { assertChatwootMediaIntegrity } from './messages/webhook_media_integrity'
+import { assertQueueOperationActive, queueRequestSignal, webhookObservationHeaders } from './queue_delivery_context'
 
 export const isWebhookCircuitFailureStatus = (status: number) => (
   status === 408 || status === 425 || status === 429 || status >= 500
@@ -244,6 +247,7 @@ export class OutgoingCloudApi implements Outgoing {
   }
 
   public async sendHttp(phone: string, webhook: Webhook, message: any, _options: Partial<PublishOption> = {}, statusMediaPrepared = false) {
+    assertQueueOperationActive()
     if (process.env.UNOAPI_STORAGE_SYNTHETIC_ONLY === 'true') throw new SendError(409, 'session_storage_fixture_external_effects_forbidden')
     if (!isWebhookEnabled(webhook)) {
       logger.info(`Session phone %s webhook %s configured as disabled`, phone, webhook?.id || '<none>')
@@ -436,12 +440,17 @@ export class OutgoingCloudApi implements Outgoing {
         }
       } catch {}
     }
-    // Enriquecimento do cache de contatos: para cada contato/from, tente preencher pnJid, lidJid e pn
+    // Keep only the small derived-cache projection, never a full media payload.
+    const cacheValue = (message as any)?.entry?.[0]?.changes?.[0]?.value || {}
+    const cacheContacts = (Array.isArray(cacheValue.contacts) ? cacheValue.contacts : []).map((c: any) => ({ wa_id: c?.wa_id, profile: { name: c?.profile?.name } }))
+    const cacheMessages = (Array.isArray(cacheValue.messages) ? cacheValue.messages : []).map((m: any) => ({ from: m?.from }))
+    // This optional cache must not retain an HTTP delivery slot while RPC waits.
+    if (cacheContacts.length || cacheMessages.length) webhookContactCacheQueue.enqueue(async () => {
     try {
       const config = await this.getConfig(phone)
       const store = await config.getStore(phone, config)
       const ds: any = store?.dataStore
-      const v: any = (message as any)?.entry?.[0]?.changes?.[0]?.value || {}
+      const v: any = { contacts: cacheContacts, messages: cacheMessages }
       const cleanJid = (j?: string) => {
         if (!j) return ''
         try { return formatJid(j) } catch { return j }
@@ -491,6 +500,7 @@ export class OutgoingCloudApi implements Outgoing {
         }
       }
     } catch {}
+    })
     // wa_id/from are intentionally left blank when no valid phone is available.
     // Aplicar schema Typebot (Cloud API estrito) se habilitado no webhook
     if (webhook.typebot) {
@@ -498,6 +508,7 @@ export class OutgoingCloudApi implements Outgoing {
       message = normalizePayloadForTypebot(message, phone)
       if (!message) return
     }
+    if (isChatwootWebhook(webhook)) assertChatwootMediaIntegrity(message)
     const body = JSON.stringify(message)
     const headers = {
       'Content-Type': 'application/json; charset=utf-8'
@@ -505,6 +516,10 @@ export class OutgoingCloudApi implements Outgoing {
     if (webhook.header && webhook.token) {
       headers[webhook.header] = webhook.token
     }
+    const observation = webhookObservationHeaders()
+    // Never replace a configured authentication header with telemetry.
+    const conflict = Object.keys(headers).some(key => Object.keys(observation).some(name => name.toLowerCase() === key.toLowerCase()))
+    if (!conflict) Object.assign(headers, observation)
     // Garantir que o endpoint do Chatwoot use o mesmo phone da sessÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£o (metadata.phone_number_id)
     try {
       const v: any = (message as any)?.entry?.[0]?.changes?.[0]?.value || {}
@@ -538,10 +553,8 @@ export class OutgoingCloudApi implements Outgoing {
     logger.debug('Send webhook url=%s summary=%s', url, JSON.stringify(payloadLogSummary(message, body)))
     let response: Response
     try {
-      const options: RequestInit = { method: 'POST', body, headers }
-      if (webhook.timeoutMs) {
-        options.signal = AbortSignal.timeout(webhook.timeoutMs)
-      }
+      assertQueueOperationActive()
+      const options: RequestInit = { method: 'POST', body, headers, signal: queueRequestSignal(webhook.timeoutMs || 5_000) }
       response = await fetch(url, options)
     } catch (error) {
       logger.error('Error on send to url %s summary=%s', url, JSON.stringify(payloadLogSummary(message, body)))

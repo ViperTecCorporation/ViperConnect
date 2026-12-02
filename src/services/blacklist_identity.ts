@@ -34,6 +34,7 @@ export const blacklistTargets = (payload: any): string[] => {
 
 type Contact = { jid?: string; lid?: string; phoneNumber?: string }
 export type BlacklistContacts = {
+  phoneLookupIncludesJid?: boolean
   getByJid(jid: string): Promise<Contact | null>
   getByPhoneNumber(phone: string): Promise<Contact | null>
 }
@@ -47,8 +48,19 @@ export const resolveBlacklistAliases = async (
   const individuals = [...aliases].filter(id => /^\d+(@lid)?$/.test(id))
   if (!individuals.length) return [...aliases]
   const contacts = await lookup(session)
-  const byPhone = async (pn: string) => await contacts?.getByPhoneNumber(pn)
-    || await contacts?.getByPhoneNumber(`${pn}@s.whatsapp.net`)
+  // Request-local only: do not cache mapping misses/blocks between events.
+  const phoneReads = new Map<string, Promise<Contact | null | undefined>>()
+  const byPhone = (pn: string) => {
+    let result = phoneReads.get(pn)
+    if (!result) {
+      result = (async () => {
+        const contact = await contacts?.getByPhoneNumber(pn)
+        return contact || (contacts?.phoneLookupIncludesJid ? null : await contacts?.getByPhoneNumber(`${pn}@s.whatsapp.net`))
+      })()
+      phoneReads.set(pn, result)
+    }
+    return result
+  }
   for (const id of individuals) {
     const isLid = id.endsWith('@lid')
     let contact = isLid ? await contacts?.getByJid(id) : await byPhone(id)

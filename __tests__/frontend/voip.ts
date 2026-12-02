@@ -6,6 +6,32 @@ import {
 } from '../../frontend/pages/voip'
 
 describe('VoIP manager page', () => {
+  test('renders independent group direction switches in both editors without nested labels', () => {
+    const state = { companies: [{ id: 'a', label: 'Synthetic A' }], extensionGroups: [{ id: 'sales', companyId: 'a', extensionIds: ['1001'], label: 'Sales' }],
+      extensions: [{ id: '1001', username: '1001', companyId: 'a', displayName: 'Synthetic', extensionGroupIds: ['sales'],
+        extensionGroupPermissions: { sales: { inbound: false, outbound: true } } }] }
+    const group = renderVoipResourceModal(state, 'extensionGroups', 'sales')
+    expect(group).toMatch(/name="extensionInbound:1001"\s*>/)
+    expect(group).toContain('name="extensionOutbound:1001" checked')
+    expect(group).toContain('Receber entrada do grupo')
+    expect(group).toContain('Usar linhas na saída')
+    const extension = renderVoipResourceModal(state, 'extensions', '1001')
+    expect(extension).toMatch(/name="groupInbound:sales"\s*>/)
+    expect(extension).toContain('name="groupOutbound:sales" checked')
+    expect(extension).toContain('data-voip-permissions')
+  })
+  test('separates a company dial number from its globally unique SIP credential', () => {
+    const state = { companies: [{ id: 'b', label: 'Synthetic B' }], extensions: [{ id: 'b-1001', companyId: 'b', username: '91001', dialNumber: '1001', displayName: 'Synthetic' }] }
+    const editor = renderVoipResourceModal(state, 'extensions', 'b-1001')
+    expect(editor).toContain('name="dialNumber"')
+    expect(editor).toContain('value="1001"')
+    expect(editor).toContain('value="91001"')
+    expect(editor).toContain('O número pode se repetir em empresas diferentes')
+    const credentials = renderVoipCredentialsModal({ username: '91001', dialNumber: '1001' })
+    expect(credentials).toContain('Número para discagem na empresa')
+    expect(credentials).toContain('91001')
+    expect(credentials).toContain('1001')
+  })
   test('keeps transcription and summary fields together, including the configured-secret hint inside each section', () => {
     const html = renderVoipResourceModal({ companies: [{ id: 'company', aiSummary: { hasTranscriptionApiKey: true, hasSummaryApiKey: true } }] }, 'companies', 'company')
     const sections = html.split('<section class="voip-ai-section">').slice(1)

@@ -45,6 +45,7 @@ import { OutgoingAmqp } from './services/outgoing_amqp'
 import { runRabbitQueueCleanupMigration } from './services/rabbitmq_queue_cleanup'
 import { startHistoryConsumers } from './jobs/history_consumers'
 import { startSessionWebhooks } from './jobs/session_webhooks'
+import { WebhookDeliveryLanes } from './services/webhook_delivery_lanes'
 
 const incomingAmqp: Incoming = new IncomingAmqp(getConfigRedis)
 const outgoingCloudApi: Outgoing = new OutgoingCloudApi(getConfigRedis, isInBlacklistInRedis, addToBlacklistRedis)
@@ -53,7 +54,6 @@ const reload = new Reload()
 const reloadJob = new ReloadJob(reload)
 const mediaJob = new MediaJob(getConfigRedis)
 const notificationJob = new NotificationJob(incomingAmqp)
-const outgingJob = new OutgoingJob(getConfigRedis, outgoingCloudApi)
 const historyOutgoingJob = new OutgoingJob(getConfigRedis, outgoingCloudApi, UNOAPI_QUEUE_HISTORY_OUTGOING)
 const timerJob = new TimerJob(incomingAmqp)
 const transcriberJob = new TranscriberJob(outgoingAmqp, getConfigRedis)
@@ -77,6 +77,10 @@ const startBroker = async () => {
   }
 
   const prefetch = UNOAPI_QUEUE_OUTGOING_PREFETCH
+  const liveWebhooks = new WebhookDeliveryLanes(getConfigRedis, outgoingCloudApi, prefetch, NOTIFY_FAILED_MESSAGES)
+  await liveWebhooks.start()
+  const outgingJob = new OutgoingJob(getConfigRedis, outgoingCloudApi, UNOAPI_QUEUE_OUTGOING,
+    liveWebhooks.enqueue.bind(liveWebhooks))
 
   logger.info('Unoapi Cloud version %s starting broker...', version)
 
@@ -116,7 +120,7 @@ const startBroker = async () => {
     UNOAPI_QUEUE_OUTGOING,
     '*',
     outgingJob.consume.bind(outgingJob),
-    { notifyFailedMessages, prefetch, type: 'topic' }
+    { notifyFailedMessages, prefetch: 1, type: 'topic' }
   )
 
   logger.info('Starting transcriber consumer %s', UNOAPI_SERVER_NAME)

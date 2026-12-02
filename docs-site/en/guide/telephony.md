@@ -1,5 +1,67 @@
 # Zapo telephony
 
+## Per-company extension numbers
+
+### Independent inbound and outbound group permissions
+
+Both the extension-group editor and the per-extension editor expose independent
+**Receive group inbound calls** and **Use lines for outbound calls** switches for
+each membership. Legacy memberships default to both enabled. Disabling inbound
+keeps the member in the group for egress without automatic ringing through that
+membership. Disabling outbound removes that group's external-line access,
+including explicit access prefixes. Another group's independent grant still works.
+Explicit API line selection with an extension also honors a disabled group grant.
+Administrative calls without an extension retain their separate token/line-level
+authorization; they are not calls placed by a group member.
+
+Positive ringing weights apply only to inbound-enabled memberships. An extension
+may join Sales and Support with different permissions. Even with both switches
+off, enabled extensions in the same enabled company can call each other and
+receive explicit transfers across separate groups without sharing access to the
+original external line. Transfer does not grant egress access to that line.
+SIP/UDP and SIP/WebRTC use the same policy.
+
+Explicit direct destinations on a line remain independent from group ringing;
+remove such exceptions to prevent ringing through every automatic path. Existing
+basic-inbound safety still re-enables the automatic session extension when the
+last eligible advanced destination is removed. Automatic extensions stay managed.
+Company isolation is mandatory and rechecked by the backend even for inconsistent
+links: no cross-company routing, line access, internal call or transfer.
+
+API: persistent `extensions[].extensionGroupPermissions[groupId] = { inbound,
+outbound }`; group PUT accepts `extensionPermissions[extensionId]` to update the
+same membership. Omitted keys/fields preserve values; explicit `true` re-enables
+a direction. Removing membership prunes its permissions. Flags must be booleans
+and keys must refer to selected members. HTTP 400:
+`invalid_extension_group_permissions`, `extension_group_permission_membership_required`.
+Existing console token/company authorization is unchanged.
+
+`dialNumber` is the number dialled within a company. Both companies may have
+`1001`, but duplicates within one company (including disabled extensions) are
+rejected. `username` remains a globally unique SIP identity. In the Manager,
+enter a dial number and leave the SIP username blank on creation to allocate it
+automatically. Use **Credentials**, not the short number, to configure devices.
+Legacy extensions without `dialNumber` use their unchanged SIP username as their
+dial number. IDs, passwords and existing registrations are preserved.
+
+Both SIP/UDP and SIP/WebRTC resolve internal calls and REFER transfers within
+the authenticated source's company. There is no cross-company dialling or
+client-selected tenant override. WhatsApp routing, groups, recordings and
+webhooks keep stable extension IDs and technical usernames. ViperChat must use
+the supplied credentials; webhook `extension` is not replaced by `dialNumber`.
+
+Administrative APIs still require stable `extensionId` / `targetExtensionId`,
+not duplicated short numbers. Creation needs a username or dial number and an
+initial password. HTTP 400 errors: `extension_username_already_exists`,
+`extension_dial_number_already_exists`, `extension_username_must_be_numeric`,
+`extension_dial_number_must_be_numeric`. Same-company technical alias collisions
+are rejected too; concurrent allocation uses the existing config mutation queue.
+
+This does not add per-company SIP domains or change the audio engine. Before
+rolling back to old code, remove short numbers differing from SIP usernames on
+new extensions: old code ignores the field and only dials technical usernames.
+Legacy extensions do not need reprovisioning.
+
 The unified image includes the VoIP service and the authenticated bridge used
 by the Zapo session worker. The bridge remains internal; SIP, WebRTC and media
 are exposed by the dedicated telephony process.
@@ -37,8 +99,8 @@ When omitted for an internal call, the answering side (or its replacement)
 is transferred. Use the original SIP Call-ID, not the `internal:{callId}`
 history record ID. HTTP 200 means initiation, not confirmed answering.
 The original pair remains until the target accepts. Failure/rejection/timeout
-preserves it; REFER sends final NOTIFY before BYE. This is not attended
-transfer, conferencing or internal hold music. Default ringing lasts 30
+preserves it; REFER sends final NOTIFY before BYE. SIP hold and attended
+transfer follow the specific rules below; conferencing is not supported. Default ringing lasts 30
 seconds; native wake uses the existing company setting, clamped to 5–60
 seconds, without extending the deadline on REGISTER. Wake/recovery still
 require the existing compatible integrations and clients, not registration alone.
@@ -167,6 +229,22 @@ capacity is still limited by the upstream line and available media resources.
 
 ### Manual outbound line selection
 
+In **Telephony → Advanced routing → Line groups**, select the available
+outbound lines and use **↑ / ↓** in the visible outbound priority list.
+The per-group order is saved in `outboundPrioritySessionIds` and preserved
+when reopening the form, regardless of account registration order. Newly
+selected lines are appended; unchecked lines are removed. Only lines from the
+selected company participate; changing companies clears incompatible choices.
+Administrative access to telephony configuration is required.
+
+Without a prefix, the router considers the extension's authorized groups and
+chooses the first enabled, connected line with capacity in each group's saved
+order. An offline or full line is skipped **before originating** the call.
+This does not change inbound routing or automatically redial a call that has
+already started. When several groups are authorized, existing inter-group
+precedence still applies: extension-group distance, group occupancy, then
+configuration order.
+
 Each Zapo line can have an optional `outboundAccessPrefix`. The accepted format
 is an asterisk, one to six digits, and another asterisk, for example `*81*`.
 Prefixes must be unique within the same company.
@@ -283,9 +361,76 @@ parameters, so pending ringing can be cancelled when WhatsApp hangs up.
 Uploads use the existing VoIP authorization and company scope. The worker needs
 ffmpeg and access to the persisted file. Decode failures log a warning without
 silencing the original call; at most 300 seconds of the file are decoded.
-This does not add an IVR, realtime voice agent or attended transfer.
+This blind-transfer flow does not add an IVR or realtime voice agent.
 After upgrading, validate audible hold playback and hangup cancellation on
 the actual phones; automated checks do not replace an end-to-end call test.
+
+### SIP Flash, hold and consultation transfer
+
+The updated code handles SIP/UDP Flash re-INVITEs and plays the holding
+extension's group audio to the other party, for WhatsApp calls and the internal
+SIP/WebRTC coordinator. The held microphone remains isolated even when the
+file is missing or decoding fails. Resume, transfer and hangup stop playback
+and invalidate late results without restarting the transport or original
+recording. Without configured audio, hold is silent. The existing FFmpeg
+300-second/20-MiB-per-file limit remains.
+
+For **Intelbras TIP 125i**, select **Account → Advanced → Flash Event = INVITE**,
+save and reboot while idle. DTMF is separate: INBAND carries G.711 tones as
+audio; payload 101 applies only to RFC2833, which the current bridge does not
+negotiate. DTMF via SIP INFO is not implemented.
+
+When the original INVITE used MikroTik hairpin NAT but Flash arrives directly
+from the phone, a new IP requires matching Call-ID/tags and Digest authentication
+by the same extension. The server challenges with 401; the phone must resend
+the authenticated re-INVITE with the correct method, Request-URI, realm and
+valid nonce. Private IPs, Via and Contact are not trusted automatically. Exact
+retransmissions are idempotent; old/changed CSeq, concurrent offers and results
+after BYE cannot change media.
+
+For consultation, hold the original call, call another extension in the same
+company, speak, then complete using the phone's transfer function. This requires
+**REFER with Replaces** identifying an already answered two-party internal
+consultation with no pending transfer. Both tags, consultation ownership and
+the destination are verified. The existing SIP/WebRTC destination leg is reused,
+not dialed again as a busy extension. Media/scope/final-NOTIFY failure rolls
+back prepared bindings.
+
+The consultation keeps its own history/recording, finalized as
+`consultation_transferred`; previous consultation audio is not retroactively
+added to the original recording. The original call retains its history and
+recorder across handoff. Malformed Replaces, an ended consultation and invalid
+company/extension fail explicitly without silent blind-transfer fallback.
+For an answered consultation, keep the source active until transactional commit.
+Conferencing, external consultations and arbitrary
+INVITE/Replaces replacement are not supported.
+
+**Local 2026-12-01 improvements, not yet deployed:** SIP/UDP consultation receives
+183 SDP with RTP ringback until actual answer (200 with the same To tag). A blind
+REFER may be followed by source hangup before destination answer. An exact early
+consultation Replaces, including `early-only`, requires owner, both tags, company
+and destination; the old consultation is cancelled and a fresh attempt rings in
+the original call. The phone must send REFER before cancelling the consultation.
+Malformed Replaces never becomes blind transfer.
+
+After the existing destination window (30 s; native wake uses company 5–60 s),
+or rejection of all forks, the original extension is recalled **once, for 30 s**.
+The kept party, configured hold audio and original recording remain. A busy or
+disabled source, company change or another timeout ends the call without loops
+or stealing another call. Kept-party hangup also cancels recall. WhatsApp recall
+requires active SIP/UDP/Web registration at the origin (such as the Intelbras);
+it does not wake a suspended native origin app. Internal calls retain their
+existing native wake. Native transfer destinations remain supported.
+
+Update the ViperChat backend **before** VoIP for the
+[released-source offer](/en/guide/voip-webhooks-contract). No new Android/iOS build
+is required. These changes do not fix a missing iPhone BYE or shorten network
+recovery.
+
+The updated service must be deployed; editing local source does not update
+production. Synthetic tests do not certify phone firmware: validate audible
+hold, consultation, transfer, cancellation/resume and hangup on both sides
+after deployment.
 
 ## Health validation
 

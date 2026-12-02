@@ -1,7 +1,7 @@
-import { ApiError } from '../core/api.js?v=4.0.46-e1c66bfd';
-import { escapeHtml as e } from '../core/html.js?v=4.0.46-e1c66bfd';
-import { t } from '../core/i18n.js?v=4.0.46-e1c66bfd';
-import { renderModal } from '../components/modal.js?v=4.0.46-e1c66bfd';
+import { ApiError } from '../core/api.js?v=4.0.47-b344edad';
+import { escapeHtml as e } from '../core/html.js?v=4.0.47-b344edad';
+import { t } from '../core/i18n.js?v=4.0.47-b344edad';
+import { renderModal } from '../components/modal.js?v=4.0.47-b344edad';
 const active = (operation) => !!operation && ['accepted', 'restarting'].includes(operation.state);
 export function controlMessage(code = '') {
     if (code === 'control_calls_active')

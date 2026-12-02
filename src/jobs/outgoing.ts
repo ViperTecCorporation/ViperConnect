@@ -71,12 +71,14 @@ export class OutgoingJob {
   private service: Outgoing
   private getConfig: getConfig
 
-  constructor(getConfig: getConfig, service: Outgoing, private readonly queue = UNOAPI_QUEUE_OUTGOING) {
+  constructor(getConfig: getConfig, service: Outgoing, private readonly queue = UNOAPI_QUEUE_OUTGOING,
+    private readonly route?: (phone: string, data: object, options?: { countRetries: number; maxRetries: number }) => Promise<void>) {
     this.service = service
     this.getConfig = getConfig
   }
 
-  async consume(phone: string, data: object) {
+  async consume(phone: string, data: object, options?: { countRetries: number; maxRetries: number }) {
+    if ((data as { webhook?: unknown }).webhook && this.route) return this.route(phone, data, options)
     const bindings = await readWebhookBindings(phone)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

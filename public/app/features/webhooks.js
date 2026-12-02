@@ -1,9 +1,9 @@
-import { icon } from '../components/icons.js?v=4.0.46-e1c66bfd';
-import { renderModal } from '../components/modal.js?v=4.0.46-e1c66bfd';
-import { renderStatus } from '../components/status.js?v=4.0.46-e1c66bfd';
-import { escapeHtml } from '../core/html.js?v=4.0.46-e1c66bfd';
-import { renderInfoTooltip, renderSecretField, renderSwitchField } from '../components/form_controls.js?v=4.0.46-e1c66bfd';
-import { t } from '../core/i18n.js?v=4.0.46-e1c66bfd';
+import { icon } from '../components/icons.js?v=4.0.47-b344edad';
+import { renderModal } from '../components/modal.js?v=4.0.47-b344edad';
+import { renderStatus } from '../components/status.js?v=4.0.47-b344edad';
+import { escapeHtml } from '../core/html.js?v=4.0.47-b344edad';
+import { renderInfoTooltip, renderSecretField, renderSwitchField } from '../components/form_controls.js?v=4.0.47-b344edad';
+import { t } from '../core/i18n.js?v=4.0.47-b344edad';
 const webhookDestination = (webhook) => `${webhook.urlAbsolute || webhook.url || ''}`.trim();
 const isEnabled = (webhook) => webhook.enabled !== false && webhook.disabled !== true && !!webhookDestination(webhook);
 export const renderWebhooks = (webhooks) => `

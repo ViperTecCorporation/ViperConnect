@@ -1,5 +1,43 @@
 # Webhooks
 
+## Delivery isolation and lag diagnostics
+
+The broker routes live deliveries into 16 fixed durable queues,
+`outgoing.live.0` through `outgoing.live.15`, selected by a session hash, never a
+contact hash. Each lane consumes serially. A shared process budget permits at
+most `min(16, UNOAPI_QUEUE_OUTGOING_PREFETCH)` active HTTP deliveries (four by
+default), not that many per lane. The global router uses prefetch one and does
+not perform HTTP. History keeps its dedicated processing and delivery queues.
+Hash collisions share a lane: this is not a strict ViperChat account quota or
+a guarantee of global ordering across processes or retries.
+
+Payloads, public IDs, filters, current credentials, publisher confirms and retry
+budgets remain unchanged. Routing does not count as an HTTP attempt. A consumer
+webhook-consumer deadline aborts the HTTP signal and fences late publish/HTTP calls in that
+context. Other consumers retain their previous timeout semantics without aborting
+long-lived SDK callbacks. Finished contexts cannot taint new events' trace or age.
+Non-cancellable external work may still finish internally; a previous
+recipient acceptance cannot be recalled. Delivery remains at least once and
+receivers must deduplicate by message ID.
+
+AMQP deliveries may include three diagnostic headers without message content:
+
+- `X-ViperConnect-First-Queued-At`: first-publication epoch milliseconds,
+  preserved across fanout/retries; not the original WhatsApp event time.
+- `X-ViperConnect-Queue-Lane`: `live` or `history`.
+- `X-ViperConnect-Trace-Id`: operational UUID without phone, token or contact ID.
+
+When a configured authentication header conflicts, authentication is preserved
+and telemetry is omitted. ViperChat accepts these values only on authenticated
+UnoAPI webhooks. History must not raise live-traffic lag alarms. HTTP 200 means
+webhook acceptance, not display, audio playback or an empty pipeline.
+
+**Deployment:** update the broker coherently while preserving legacy/global,
+history, retry and new lane queues. An old broker does not consume the new
+lanes. Before reverting to an older image, drain the lanes or retain a compatible
+consumer; never purge or republish jobs as a shortcut. Local synthetic tests
+do not mean production deployment or real-device acceptance.
+
 ## Audio stickers
 
 **Scope agreed on 2026-11-29:** this phase only covers **receiving an audio
@@ -334,3 +372,45 @@ discarded.
 
 Use the outgoing blacklist TTL to suppress selected follow-up events for a
 recipient without disabling the entire webhook.
+
+## Identity lookups during synchronization
+
+With SQLite session storage, bounded local identity reads used for delivery
+(including PN/LID blacklist resolution) use one internal queue per worker,
+`unoapi.session-storage.<owner>.identity`, with prefetch 1. Media preparation,
+listing queries and every mutation stay on the original serial queue. The
+identity consumer rejects non-allowlisted operations and retains owner,
+generation, read-deadline and migration/restore checks. Lookup failure never
+becomes permission to bypass the blacklist.
+
+Equivalent phone lookups are deduplicated only within the current resolution.
+There is no cross-event cache of missing mappings or block decisions. Changes
+from other replicas remain authoritative; LID digits are never treated as a phone.
+
+Deploy storage workers first and verify the `.identity` consumer, then update
+broker and HTTP producers. Keep the original consumers while old work drains.
+On producer rollback, retain the new consumer until `.identity` has no ready or
+unacknowledged deliveries. Never purge or move jobs. Public HTTP contracts, IDs
+and retry budgets are unchanged. Isolation does not fix S3 signature failures
+or prove that media was displayed on a device.
+
+Local metadata reads `data.loadMediaPayload` and `data.getImageUrl` also use
+the fast queue, including the HTTP service. This does not include preparing,
+downloading or uploading media, or group lookups that may access the network or
+write a cache; those operations remain on the original queue.
+
+For ViperChat/Chatwoot delivery, image/audio/video/document/sticker messages must
+include their media object and a non-empty `id`. Incomplete events fail before
+the POST with `webhook_media_payload_incomplete`; they are not converted into
+text or acknowledged as delivered. The queue retains its normal retry budget,
+without extra replay. View-once placeholders and optional sticker-audio failures
+do not require a download or a second message. This validates the contract,
+not the file's availability in object storage.
+
+Optional contact-cache enrichment no longer holds the HTTP delivery slot. It
+runs serially in a process-local queue capped at 16 tasks, retaining only the
+identifiers and names needed by that derived cache, not full media payloads.
+On saturation or process restart this optional update may be skipped. Messages,
+receipts, blacklist decisions and canonical writes never use that queue. The
+blacklist remains mandatory and HTTP failures still propagate normally. Cache
+failure never requests message replay or retries.

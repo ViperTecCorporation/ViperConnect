@@ -123,11 +123,27 @@ A resolução autenticada usa a delivery do próprio aparelho, inclusive SIP ant
 do push, retornando `state: ringing` com `call_state: active` verdadeiro no pai.
 
 Depois do REGISTER, INVITE da oferta exata, sem duplicar renovação/socket. Origem
-só é liberada após destino atender; REFER `202` não comprova sucesso. Rejeição,
-prazo ou revogação preservam origem e cancelam tentativa; um vencedor encerra os
+só é liberada automaticamente após destino atender; REFER `202` não comprova sucesso. Rejeição,
+prazo ou revogação preservam uma origem que não desligou e cancelam tentativa; um vencedor encerra os
 outros forks. Replay histórico não envia outro wake. O serviço próprio cobre
 externas Zapo recebidas/efetuadas; transferência interna com SDP direto e áudio
 físico Wi-Fi/4G mantêm aceites separados. Sem publicação/deploy implícito.
+
+### Fonte liberada durante transferência — aditivo local de 01/12/2026
+
+`offer.source_released: true` é opcional, aceito somente com `purpose: transfer`.
+Permite que a fonte exata esteja `completed` com `ended_at` real após o BYE,
+mantendo o pai `active` e o destino `offered/ringing`. SIP Call-ID, ramal diferente,
+escopo e prazo continuam obrigatórios. Sem esse indicador ou sem fim confirmado,
+uma fonte terminal continua invalidando a oferta. Não aceita `false`, texto
+`"true"`, uma oferta inicial ou uma chamada-pai encerrada.
+
+O campo é do webhook autenticado do produtor, não do push/APNs/FCM ou de entrada
+livre do aparelho. Não muda o contexto imutável da oferta, UUID de entrega,
+revisão/prazo original nem cria outra chamada. Atualizar o backend ViperChat antes
+do VoIP; receptores anteriores rejeitam esse campo. Os apps não precisam de nova
+build por esse aditivo. Retorno à origem e seus limites estão no
+[guia de telefonia](/guide/telephony).
 
 ## Eventos e estados
 

@@ -1,8 +1,8 @@
-import { escapeHtml } from '../core/html.js?v=4.0.46-e1c66bfd';
-import { icon } from '../components/icons.js?v=4.0.46-e1c66bfd';
-import { renderStatus } from '../components/status.js?v=4.0.46-e1c66bfd';
-import { filterSessions, isLegacySession, isOnlineStatus, isSessionStorageFixture, sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.46-e1c66bfd';
-import { t } from '../core/i18n.js?v=4.0.46-e1c66bfd';
+import { escapeHtml } from '../core/html.js?v=4.0.47-b344edad';
+import { icon } from '../components/icons.js?v=4.0.47-b344edad';
+import { renderStatus } from '../components/status.js?v=4.0.47-b344edad';
+import { filterSessions, isLegacySession, isOnlineStatus, isSessionStorageFixture, sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.47-b344edad';
+import { t } from '../core/i18n.js?v=4.0.47-b344edad';
 export const renderDashboard = ({ sessions, query, status, loading, refreshIn, visibleLimit, canCreate = true, mobileButton = '', mobileGrid = '', backupPanel = '', canManageResources = false, mobileSessionPhones = [] }) => {
     const excluded = new Set(canCreate && mobileGrid ? mobileSessionPhones : []);
     const filtered = filterSessions(sessions.filter(session => !excluded.has(sessionPhone(session))), query, status);

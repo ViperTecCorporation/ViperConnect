@@ -140,6 +140,28 @@ describe('service outgoing whatsapp cloud api', () => {
     expect((mockFetch.mock.calls[1][1] as any).body).toContain('provider_message_id')
   })
 
+  test('delivers with the same payload while an optional contact cache write is blocked', async () => {
+    let release!: () => void
+    const blocked = new Promise<void>(resolve => { release = resolve })
+    ;(store.dataStore.setContactInfo as jest.Mock).mockImplementation(() => blocked)
+    mockFetch.mockReset()
+    mockFetch.mockResolvedValue({ ok: true, status: 200, text: async () => 'ok' } as any)
+    const payload = { entry: [{ changes: [{ value: {
+      contacts: [{ wa_id: '5511999999999', profile: { name: 'Synthetic contact' } }],
+      messages: [{ id: 'synthetic-cache-test', from: '5511999999999', type: 'text', text: { body: 'synthetic' } }],
+    } }] }] }
+    const original = JSON.stringify(payload)
+    try {
+      await service.sendHttp(phone!, webhook, payload, {})
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(isInBlacklistMock).toHaveBeenCalledTimes(1)
+      expect(JSON.parse((mockFetch.mock.calls[0][1] as any).body).entry[0].changes[0].value.messages[0].id).toBe('synthetic-cache-test')
+      await new Promise(resolve => setImmediate(resolve))
+      expect(store.dataStore.setContactInfo).toHaveBeenCalled()
+      expect(JSON.stringify(payload)).toBe(original)
+    } finally { release(); await new Promise(resolve => setImmediate(resolve)) }
+  })
+
   test('send text with success', async () => {
     const mockUrl = `${url}/${phone}`
     logger.debug(`Mock url ${mockUrl}`)
@@ -166,6 +188,15 @@ describe('service outgoing whatsapp cloud api', () => {
     await service.sendHttp(phone!, webhook, textPayload, {})
     expect(mockFetch).toHaveBeenCalledTimes(0)
     expect(isInBlacklistMock).toHaveBeenCalledTimes(0)
+  })
+
+  test('does not POST an incomplete media event to Chatwoot', async () => {
+    mockFetch.mockReset()
+    const payload = JSON.parse(JSON.stringify(outgoingPayload))
+    payload.entry[0].changes[0].value.messages = [{ id: 'synthetic-event', from: 'abc', type: 'audio', audio: {} }]
+    await expect(service.sendHttp(phone!, { ...webhook, urlAbsolute: 'https://qa.example.test/webhooks/whatsapp/session' }, payload, {}))
+      .rejects.toMatchObject({ code: 503, title: 'webhook_media_payload_incomplete' })
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 
   test('not sendHttp in webhook when is sendGroupMessages false', async () => {

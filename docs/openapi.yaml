@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ViperConnect API
-  version: 4.0.46
+  version: 4.0.47
   description: |
     API ViperConnect para sessões Zapo, com rotas de compatibilidade de payload.
     - Endpoints versionados aceitam prefixos como `v15`, `v22` ou `v25` (ex.: `v25/{phone}/messages`).
@@ -9248,12 +9248,13 @@ components:
       type: object
       additionalProperties: false
       required: [id, expires_at]
-      description: Oferta opcional de participação offered/ringing com ramal explícito. Inicial omite finalidade e pertence a chamada routing/ringing. Transferência exige pai active, purpose=transfer e source_participant_id de participação ACTIVE com SIP Call-ID real e outro ramal no mesmo snapshot. Prazo máximo 60 s. Atualizar receptor antes do produtor; não encaminhar campos extras no push voip.incoming.
+      description: Oferta opcional de participação offered/ringing com ramal explícito. Inicial omite finalidade e pertence a chamada routing/ringing. Transferência exige pai active, purpose=transfer e source_participant_id de fonte exata no mesmo snapshot, com SIP Call-ID real e outro ramal. A fonte é active ou, somente com source_released=true, completed com ended_at real após BYE do transferidor. Prazo máximo 60 s. Atualizar receptor antes do produtor; não encaminhar campos extras no push voip.incoming.
       properties:
         id: { type: string, minLength: 1, maxLength: 200, description: Identidade estável por tentativa; tentativa nova usa ID novo. }
         expires_at: { type: string, format: date-time, description: Prazo UTC real da oferta. }
         purpose: { type: string, enum: [transfer] }
-        source_participant_id: { type: string, minLength: 1, maxLength: 200, description: Obrigatório somente com purpose=transfer; fonte ativa e exata no mesmo snapshot. }
+        source_participant_id: { type: string, minLength: 1, maxLength: 200, description: Obrigatório com purpose=transfer; fonte exata active ou completed com ended_at quando source_released=true. }
+        source_released: { type: boolean, enum: [true], description: Opcional somente em purpose=transfer. Mantém a oferta após desligamento explícito da fonte completed com ended_at real, sem encerrar o pai active. Não altera UUID nem prazo. }
     VoipWebhookParty:
       type: object
       required: [kind, value]
@@ -10075,8 +10076,26 @@ components:
         label: { type: string }
         companyId: { type: string }
         extensionIds: { type: array, items: { type: string } }
+        extensionPermissions:
+          type: object
+          writeOnly: true
+          description: Atualização parcial das permissões por ID de ramal membro. Gravada em extensions[].extensionGroupPermissions[groupId]; ausente preserva o valor atual. Remover o membro remove suas permissões nesse grupo.
+          additionalProperties: { $ref: '#/components/schemas/VoipGroupDirectionPermission' }
         transferAudioFilename: { type: string, readOnly: true }
         transferAudioMime: { type: string, readOnly: true }
+
+    VoipGroupDirectionPermission:
+      type: object
+      additionalProperties: false
+      properties:
+        inbound:
+          type: boolean
+          default: true
+          description: Participar do toque automático das chamadas externas deste grupo. Não bloqueia chamadas internas, transferências explícitas nem exceções diretas na linha.
+        outbound:
+          type: boolean
+          default: true
+          description: Usar as linhas externas concedidas por este grupo. Não bloqueia chamadas internas nem concede acesso a linhas de outro grupo/empresa. Prefixo manual não contorna essa permissão.
 
     VoipSession:
       type: object
@@ -10113,7 +10132,7 @@ components:
 
     VoipExtension:
       type: object
-      required: [displayName, username]
+      required: [displayName]
       properties:
         defaultDdi:
           type: string
@@ -10127,7 +10146,16 @@ components:
         enabled: { type: boolean, default: true }
         type: { type: string, enum: [webrtc, sip, both], default: both }
         displayName: { type: string }
-        username: { type: string, example: '1001' }
+        username:
+          type: string
+          pattern: '^[0-9]+$'
+          example: '91001'
+          description: Identidade SIP globalmente única. Na criação, pode ser omitida se dialNumber for informado; a central aloca uma identidade numérica. Edição sem username preserva a identidade existente. Nunca configure o aparelho com dialNumber no lugar deste usuário.
+        dialNumber:
+          type: string
+          pattern: '^[0-9]{1,15}$'
+          example: '1001'
+          description: Número de discagem exclusivo dentro de companyId; pode se repetir em outra empresa. Ausente em ramais legados usa username. Chamadas internas e REFER resolvem na empresa da origem autenticada. APIs que pedem extensionId continuam usando o ID estável, não este número.
         password:
           type: string
           format: password
@@ -10139,6 +10167,10 @@ components:
           type: object
           description: Prioridade por grupo; o menor valor toca primeiro.
           additionalProperties: { type: integer, minimum: 1 }
+        extensionGroupPermissions:
+          type: object
+          description: Permissões por ID de grupo membro. Legados sem o campo permitem entrada/saída. PATCH semântico parcial por chave/campo no PUT existente; ausência preserva valores. Mesma empresa obrigatória. Erros HTTP 400 invalid_extension_group_permissions ou extension_group_permission_membership_required.
+          additionalProperties: { $ref: '#/components/schemas/VoipGroupDirectionPermission' }
         provisioningSource:
           type: string
           enum: [zapo_auto]
@@ -10307,6 +10339,7 @@ components:
         extensionId: { type: string }
         companyId: { type: string }
         displayName: { type: string }
+        dialNumber: { type: string, description: Número de discagem dentro da empresa; pode diferir de username. }
         username: { type: string }
         password: { type: string, format: password }
         type: { type: string, enum: [webrtc, sip, both] }
@@ -12149,7 +12182,12 @@ components:
                 error: { type: string, enum: [download_failed, storage_failed] }
 
     WebhookInbound:
-      description: Mensagens recebidas no envelope Cloud API, com extensões ViperConnect como message_type=view_once.
+      description: |
+        Mensagens recebidas no envelope Cloud API, com extensões ViperConnect como message_type=view_once.
+        Entregas AMQP podem incluir os headers opcionais X-ViperConnect-First-Queued-At (epoch ms da primeira
+        publicação, preservado em retries), X-ViperConnect-Queue-Lane (live ou history) e X-ViperConnect-Trace-Id
+        (UUID operacional sem dados do contato). Não alteram o payload nem a autenticação. HTTP 200 confirma
+        aceite pelo webhook, não exibição ou reprodução. Transporte pelo menos uma vez: deduplicar pelo ID.
       type: object
       properties:
         object: { type: string }

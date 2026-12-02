@@ -1,9 +1,9 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.46-e1c66bfd';
-import { renderModal } from '../components/modal.js?v=4.0.46-e1c66bfd';
-import { t } from '../core/i18n.js?v=4.0.46-e1c66bfd';
-import { resourceBytes as bytes, resourcePercent as percent, resourceTime as time, renderResourceChart } from './resource_charts.js?v=4.0.46-e1c66bfd';
-import { ResourceControlPanel } from './resource_control.js?v=4.0.46-e1c66bfd';
-import { ResourceLogsPanel } from './resource_logs.js?v=4.0.46-e1c66bfd';
+import { escapeHtml as e } from '../core/html.js?v=4.0.47-b344edad';
+import { renderModal } from '../components/modal.js?v=4.0.47-b344edad';
+import { t } from '../core/i18n.js?v=4.0.47-b344edad';
+import { resourceBytes as bytes, resourcePercent as percent, resourceTime as time, renderResourceChart } from './resource_charts.js?v=4.0.47-b344edad';
+import { ResourceControlPanel } from './resource_control.js?v=4.0.47-b344edad';
+import { ResourceLogsPanel } from './resource_logs.js?v=4.0.47-b344edad';
 const periods = [['1d', '1 dia'], ['7d', '7 dias'], ['30d', '30 dias'], ['90d', '90 dias'], ['max', 'Máx.']];
 export class ResourceMetricsPanel {
     constructor(api, render) {

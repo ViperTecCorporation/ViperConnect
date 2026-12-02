@@ -1,7 +1,7 @@
 import type { Config } from '../config'
 import type { DataStore } from '../data_store'
 import { createProviderDataStoreBase } from '../data_store_base'
-import { UNOAPI_EXCHANGE_BRIDGE_NAME, UNOAPI_QUEUE_NAME } from '../../defaults'
+import { UNOAPI_EXCHANGE_BRIDGE_NAME } from '../../defaults'
 import { amqpConsume, amqpRpc } from '../../amqp'
 import { SendError } from '../send_error'
 import { SessionStorageError } from './types'
@@ -9,17 +9,13 @@ import { storageOwner, storageWireDecode, storageWireEncode, DATA_STORE_OPERATIO
 import { storageWorkerIdentity } from './capability'
 import logger from '../logger'
 import { assertStorageReadDeadline, storageReadTimeout } from './rpc_deadline'
-
-const queue = (owner: string) => {
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(owner)) throw new SendError(400, 'session_storage_invalid_owner')
-  return `${UNOAPI_QUEUE_NAME}.session-storage.${owner}`
-}
+import { isIdentityRead, sessionStorageQueue } from './identity_queue'
 
 export async function sessionStorageRpc<T>(phone: string, config: Config, operation: string, args: unknown[] = []): Promise<T> {
   const owner = config.sessionStorage?.owner || config.server || 'server_1'
   const timeoutMs = storageReadTimeout(operation), requestedAt = Date.now()
   let response: any
-  try { response = await amqpRpc(UNOAPI_EXCHANGE_BRIDGE_NAME, queue(owner), '', {
+  try { response = await amqpRpc(UNOAPI_EXCHANGE_BRIDGE_NAME, sessionStorageQueue(owner, isIdentityRead(operation)), '', {
     phone, generation: config.sessionStorage?.generation || 0, operation, args: storageWireEncode(args),
     ...(operation.startsWith('standalone.') ? { targetOwner: owner } : {}),
     ...(timeoutMs ? { requestedAt, deadlineAt: requestedAt + timeoutMs } : {}),
@@ -56,6 +52,9 @@ export async function handleSessionStorageRequest(request: any): Promise<any> {
     const owner = config.sessionStorage?.owner || config.server || 'server_1'
     if (owner !== storageOwner()) throw new SendError(409, 'session_storage_wrong_owner')
     if ((config.sessionStorage?.generation || 0) !== request.generation) throw new SendError(409, 'session_storage_generation_changed')
+    if (isIdentityRead(request.operation) && ['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) {
+      throw new SendError(409, 'session_storage_operation_in_progress')
+    }
     const args = storageWireDecode(request.args)
     assertStorageReadDeadline(request)
     let value: unknown
@@ -89,7 +88,13 @@ export async function startSessionStorageConsumer() {
     logger.warn({ code: identity.reason }, 'Session storage consumer disabled: ambiguous worker identity')
     return { started: false, reason: identity.reason }
   }
-  await amqpConsume(UNOAPI_EXCHANGE_BRIDGE_NAME, queue(storageOwner()), '',
+  await amqpConsume(UNOAPI_EXCHANGE_BRIDGE_NAME, sessionStorageQueue(storageOwner(), true), '',
+    (_key: string, request: any) => isIdentityRead(request?.operation)
+      ? handleSessionStorageRequest(request)
+      : Promise.resolve({ storageError: 'session_storage_identity_read_required', status: 400 }),
+    { type: 'direct', prefetch: 1, priority: 5, notifyFailedMessages: false })
+  // Old queued reads remain supported here. Never move or purge legacy work.
+  await amqpConsume(UNOAPI_EXCHANGE_BRIDGE_NAME, sessionStorageQueue(storageOwner()), '',
     (_key: string, request: unknown) => handleSessionStorageRequest(request),
     { type: 'direct', prefetch: 1, priority: 5, notifyFailedMessages: false })
   return { started: true }

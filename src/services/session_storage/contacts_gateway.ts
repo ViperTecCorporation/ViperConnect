@@ -54,5 +54,6 @@ export function sessionContacts(phone: string, config: Config, rpc: typeof sessi
     }
     return (await import('./contact_sync_query.js')).queryLocalContactSyncPage(phone, config, query)
   }
-  return { getByJid: read, getByPhoneNumber: read, syncPage }
+  // read() canonicalizes both PN presentations and tries both stored forms.
+  return { getByJid: read, getByPhoneNumber: read, phoneLookupIncludesJid: true, syncPage }
 }

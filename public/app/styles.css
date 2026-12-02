@@ -1336,6 +1336,49 @@ tbody tr:last-child td {
   font-size: .85rem;
 }
 
+.voip-outbound-priority__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.voip-outbound-priority__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.voip-outbound-priority__number {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.voip-outbound-priority__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.voip-outbound-priority__label small {
+  display: block;
+  color: var(--muted);
+}
+
+.voip-outbound-priority__actions {
+  display: flex;
+  gap: 2px;
+}
+
+.voip-outbound-priority__actions .btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .voip-routing-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1513,7 +1556,10 @@ tbody tr:last-child td {
 }
 
 .voip-searchable-dropdown__panel--members {
-  min-width: min(620px, calc(100vw - 64px));
+  position: static;
+  min-width: 0;
+  width: 100%;
+  margin-top: 8px;
 }
 
 .voip-membership-option {
@@ -1555,6 +1601,26 @@ tbody tr:last-child td {
   padding: 5px 8px;
 }
 
+.voip-membership-permissions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0 0;
+  border: 0;
+  font-size: .84rem;
+}
+.voip-membership-permissions legend { color: var(--muted); padding: 0; }
+.voip-membership-permissions label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.voip-membership-permissions input[type="checkbox"] { width: 18px; min-width: 18px; height: 18px; margin: 0; }
+.voip-membership-permissions[hidden] { display: none; }
+@media (max-width: 640px) {
+  .voip-membership-permissions { flex-direction: column; align-items: flex-start; }
+}
+
+.voip-option-picker__option[hidden],
 .voip-group-distance[hidden],
 .voip-membership-option__distance[hidden] {
   display: none;

@@ -3,6 +3,8 @@ node_modules/*
 dist/*
 yarn-error.log
 coverage/*
+# Accidental Node compile cache path; runtime-generated data is never source.
+/undefined/temp/v8-compile-cache/
 data/medias/*
 data/stores/*
 data/sessions/*

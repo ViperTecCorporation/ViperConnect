@@ -1,5 +1,5 @@
-import { escapeHtml } from '../core/html.js?v=4.0.46-e1c66bfd';
-import { icon } from '../components/icons.js?v=4.0.46-e1c66bfd';
+import { escapeHtml } from '../core/html.js?v=4.0.47-b344edad';
+import { icon } from '../components/icons.js?v=4.0.47-b344edad';
 export const messageTime = (ms) => ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 export const conversationAvatar = (conversation) => `<span class="message-avatar">${conversation.picture?.startsWith('blob:') ? `<img src="${escapeHtml(conversation.picture)}" alt="Foto de ${escapeHtml(conversation.name)}">` : icon(conversation.kind === 'group' ? 'users' : 'user')}</span>`;
 export const conversationCard = (conversation, selected) => `

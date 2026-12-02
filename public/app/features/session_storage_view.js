@@ -1,6 +1,6 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.46-e1c66bfd';
-import { renderModal } from '../components/modal.js?v=4.0.46-e1c66bfd';
-import { renderStorageBackupFiles } from './session_storage_downloads.js?v=4.0.46-e1c66bfd';
+import { escapeHtml as e } from '../core/html.js?v=4.0.47-b344edad';
+import { renderModal } from '../components/modal.js?v=4.0.47-b344edad';
+import { renderStorageBackupFiles } from './session_storage_downloads.js?v=4.0.47-b344edad';
 const bytes = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `${(value / 1048576).toFixed(1)} MiB` : '—';
 const states = { active: 'Disponível', offline: 'Offline', migrating: 'Em migração', restoring: 'Restaurando', backing_up: 'Gerando backup' };
 const phases = { queued: 'Preparando', draining: 'Pausando a sessão', copy: 'Copiando dados', native: 'Convertendo dados', validating: 'Validando dados', backup: 'Verificando backup no S3', source_cleanup: 'Liberando dados antigos do Redis', ready: 'Concluído' };

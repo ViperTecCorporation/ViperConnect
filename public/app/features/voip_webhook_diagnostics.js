@@ -1,5 +1,5 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.46-e1c66bfd';
-import { renderModal } from '../components/modal.js?v=4.0.46-e1c66bfd';
+import { escapeHtml as e } from '../core/html.js?v=4.0.47-b344edad';
+import { renderModal } from '../components/modal.js?v=4.0.47-b344edad';
 const statuses = { pending: 'Pendente', published: 'Na fila', delivering: 'Em entrega', dead: 'Falha definitiva', delivered: 'Entregue', skipped: 'Ignorado' };
 const technicalError = (value = '') => /^http_(?:[1-5]\d\d|5xx)$/i.test(value) ? value.toUpperCase()
     : ['timeout', 'network_error', 'invalid_receipt', 'invalid_response', 'destination_changed', 'destination_changed_or_disabled', 'destination_unavailable', 'max_attempts', 'invalid_payload', 'delivery_failed'].includes(value) ? value : value ? 'delivery_error' : '—';
