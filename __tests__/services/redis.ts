@@ -258,6 +258,64 @@ describe('redis blacklist identity transaction', () => {
 })
 
 describe('redis session phone index writes', () => {
+  test('registers a hook over a stored empty object without changing session identity', async () => {
+    mockClient.__reset()
+    const phone = '999123456790'
+    const original = { provider: 'zapo', server: 'owner', connectionType: 'qrcode', authToken: 'synthetic-secret', webhooks: {} }
+    store.set(`unoapi-config:${phone}`, JSON.stringify(original))
+    const hook = { id: 'erp', urlAbsolute: 'https://example.invalid/status', token: 'synthetic-hook' }
+    const capture = jest.spyOn(webhookHistory, 'capture').mockImplementation(() => {})
+    try {
+      await expect(setConfig(phone, { webhooks: [hook], overrideWebhooks: true })).resolves.toEqual(expect.objectContaining({ webhooks: [hook] }))
+      expect(await getConfig(phone)).toEqual(expect.objectContaining({ ...original, webhooks: [hook] }))
+      expect(capture).toHaveBeenCalledWith(phone, expect.objectContaining({ webhooks: [] }), 'updated')
+    } finally { capture.mockRestore() }
+  })
+
+  test.each([{}, '[]'])('rejects a non-list webhook patch before any write: %p', async webhooks => {
+    mockClient.__reset()
+    const phone = '999123456791', raw = JSON.stringify({ provider: 'zapo', webhooks: [{ id: 'other', url: 'https://example.invalid' }] })
+    store.set(`unoapi-config:${phone}`, raw)
+    await expect(setConfig(phone, { webhooks, overrideWebhooks: true })).rejects.toMatchObject({ code: 400, title: 'webhooks_invalid' })
+    expect(store.get(`unoapi-config:${phone}`)).toBe(raw)
+    expect(mockClient.eval).not.toHaveBeenCalled()
+  })
+
+  test.each([null, false, 0, '', undefined].flatMap(webhooks => [false, true].map(overrideWebhooks => [webhooks, overrideWebhooks])))
+  ('preserves the legacy empty-patch contract for %p with override %p', async (webhooks, overrideWebhooks) => {
+    mockClient.__reset()
+    const phone = '999123456793', hooks = [{ id: 'other', url: 'https://example.invalid' }]
+    store.set(`unoapi-config:${phone}`, JSON.stringify({ provider: 'zapo', webhooks: hooks }))
+    await setConfig(phone, { webhooks, overrideWebhooks })
+    expect(await getConfig(phone)).toEqual(expect.objectContaining({ provider: 'zapo', webhooks: overrideWebhooks ? [] : hooks }))
+  })
+
+  test('accepts the ViperChat connection payload while preserving the ERP webhook and SQLite owner', async () => {
+    mockClient.__reset()
+    const phone = '999123456794'
+    const erp = { id: 'vipererp-status-v1', urlAbsolute: 'https://erp.example.invalid/status', token: 'erp-synthetic', header: 'X-Viper-Webhook-Token' }
+    const sessionStorage = { backend: 'sqlite', storageId: 'synthetic-storage', owner: 'owner', generation: 1, state: 'active' }
+    store.set(`unoapi-config:${phone}`, JSON.stringify({ provider: 'zapo', server: 'owner', connectionType: 'qrcode', authToken: 'chat-synthetic', autoConnect: true, sessionStorage, webhooks: [erp] }))
+    // Whatsapp::UnoapiWebhookSetupService sends default + existing non-default
+    // hooks as an array, with no overrideWebhooks flag.
+    const chat = { id: 'default', urlAbsolute: 'https://chat.example.invalid/webhooks/whatsapp/session', token: 'chat-hook-synthetic', header: 'Authorization', sendIncomingMessages: true, sendOutgoingMessages: true, sendUpdateMessages: true }
+    await setConfig(phone, { connectionType: 'qrcode', autoConnect: true, useRedis: true, useS3: true, authToken: 'chat-synthetic', readOnReply: true, ignoreGroupMessages: null, webhooks: [chat, erp] })
+    const saved = await getConfig(phone)
+    expect(saved).toEqual(expect.objectContaining({ provider: 'zapo', server: 'owner', connectionType: 'qrcode', authToken: 'chat-synthetic', autoConnect: true, sessionStorage }))
+    expect(saved.webhooks).toHaveLength(2)
+    expect(saved.webhooks.find((hook: any) => hook.id === 'vipererp-status-v1')).toEqual(erp)
+    expect(saved.webhooks.find((hook: any) => hook.id === 'default')).toEqual(chat)
+  })
+
+  test('does not discard an unrecognized nonempty stored webhook object', async () => {
+    mockClient.__reset()
+    const phone = '999123456792', raw = JSON.stringify({ webhooks: { id: 'other', url: 'https://example.invalid' } })
+    store.set(`unoapi-config:${phone}`, raw)
+    await expect(setConfig(phone, { webhooks: [], overrideWebhooks: true })).rejects.toMatchObject({ code: 409, title: 'session_webhooks_invalid' })
+    expect(store.get(`unoapi-config:${phone}`)).toBe(raw)
+    expect(mockClient.eval).not.toHaveBeenCalled()
+  })
+
   test('archives edits and removal but does not archive ordinary connection/config updates', async () => {
     mockClient.__reset()
     const capture = jest.spyOn(webhookHistory, 'capture').mockImplementation(() => {})

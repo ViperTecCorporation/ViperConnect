@@ -28,6 +28,7 @@ import { messageIsExpired, messageRetentionMs, messageTimestampMs, SET_RETAINED_
 import { setRetainedMessageStatus } from './messages/message_status_retention'
 import { assertSafeSessionConfigPatch } from './session_storage/config_patch'
 import { SendError } from './send_error'
+import { webhookList } from './webhook_config'
 
 const {
   signalPurgeDeviceListEnabled: SIGNAL_PURGE_DEVICE_LIST_ENABLED,
@@ -1326,10 +1327,12 @@ export const setConfig = async (phone: string, value: any, options: { expectedAb
   assertSafeSessionConfigPatch(currentConfig, patch, baseline)
   baseline ||= { config: currentConfig }
   if (patch?.autoConnect === true && currentConfig?.sessionTransferDeleting) throw new Error('session_transfer_deletion_in_progress')
-  const currentWebhooks: Webhook[] = currentConfig && currentConfig.webhooks || []
-  const newWebhooks: Webhook[] = patch && patch.webhooks || []
+  const currentWebhooks = webhookList(currentConfig?.webhooks, 'stored')
+  const newWebhooks = webhookList(patch.webhooks, 'patch')
   const updatedWebooks: Webhook[] = []
-  const baseWebhook = patch.overrideWebhooks || currentWebhooks.length == 0 ? newWebhooks : currentWebhooks
+  const currentIds = new Set(currentWebhooks.map(hook => hook.id))
+  const baseWebhook = patch.overrideWebhooks || currentWebhooks.length == 0 ? newWebhooks
+    : [...currentWebhooks, ...newWebhooks.filter(hook => !currentIds.has(hook.id))]
   const searchWebhooks = patch.overrideWebhooks ? currentWebhooks : newWebhooks
   baseWebhook.forEach(n => {
     const c = searchWebhooks.find((c) => c.id === n.id)
@@ -1347,7 +1350,7 @@ export const setConfig = async (phone: string, value: any, options: { expectedAb
   try { (config as any).useS3 = true } catch {}
   delete config.overrideWebhooks
   if (!await sessionWebhookStore.saveConfig(phone, config, SESSION_TTL, raw || null)) continue
-  if (currentConfig && JSON.stringify(currentWebhooks) !== JSON.stringify(updatedWebooks)) webhookHistory.capture(phone, currentConfig, 'updated')
+  if (currentConfig && JSON.stringify(currentWebhooks) !== JSON.stringify(updatedWebooks)) webhookHistory.capture(phone, { ...currentConfig, webhooks: currentWebhooks }, 'updated')
   // These checkpoints belong to the successful resume, never to a rejected CAS.
   if (patch?.autoConnect === true) await client.del(`mobile-primary:{v1}:backup-completed:${phone}`)
   if (patch?.autoConnect === true) await client.del(`session-transfer:{v1}:completed:${phone}`)
