@@ -13,9 +13,9 @@ const put = async (name: string, value: unknown) => {
 const check = () => spawnSync(process.execPath, ['scripts/check-integrated-runtime.mjs', root, revision], { encoding: 'utf8' })
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(tmpdir(), 'viper-integrated-check-'))
-  await put('package.json', { version: '4.0.46', dependencies: { 'zapo-js': '1.12.2' } })
-  await put('node_modules/zapo-js/package.json', { version: '1.12.2' })
-  await put('voip/package.json', { version: '0.1.74' })
+  await put('package.json', { version: '4.0.48', dependencies: { 'zapo-js': '1.13.0' } })
+  await put('node_modules/zapo-js/package.json', { version: '1.13.0' })
+  await put('voip/package.json', { version: '0.1.76' })
   await put('voip/SOURCE_REVISION', revision)
   for (const file of [
     'voip/dist/services/sip_internal_call_service.js', 'voip/dist/services/internal_call_recording.js',
@@ -26,18 +26,24 @@ beforeEach(async () => {
     'node_modules/@vipertec/zapo-voip/dist/esm/call/WaCallMediaSession.js',
   ]) await put(file, '// synthetic component')
   await put('dist/src/services/zapo/zapo_connection_policy.js', 'version: WA_VERSION, recoverFromClientTooOld: true')
+  for (const format of ['', 'esm/']) for (const component of ['WaComms.js', 'node/WaNodeTransport.js']) {
+    await put(`node_modules/zapo-js/dist/${format}transport/${component}`, '// VIPER_ZAPO_TRANSPORT_GENERATION_V1')
+  }
 })
 afterEach(async () => { await fs.rm(root, { recursive: true, force: true }) })
 
 test('final image check verifies SDK pin, immutable VoIP revision and integrated components without starting any service', () => {
   const result = check()
   expect(result.status).toBe(0)
-  expect(JSON.parse(result.stdout)).toMatchObject({ zapo: '1.12.2', voip: '0.1.74', integratedRuntime: 'verified' })
+  expect(JSON.parse(result.stdout)).toMatchObject({ zapo: '1.13.0', voip: '0.1.76', integratedRuntime: 'verified' })
 })
-test.each(['sdk', 'revision', 'component', 'policy'])('rejects incomplete or mismatched final image: %s', async failure => {
+test.each(['sdk', 'revision', 'component', 'policy', 'transport-cjs', 'transport-esm', 'node-cjs', 'node-esm'])('rejects incomplete or mismatched final image: %s', async failure => {
   if (failure === 'sdk') await put('node_modules/zapo-js/package.json', { version: '1.12.0' })
   if (failure === 'revision') await put('voip/SOURCE_REVISION', 'b'.repeat(40))
   if (failure === 'component') await fs.rm(path.join(root, 'voip/dist/services/internal_call_recording.js'))
   if (failure === 'policy') await put('dist/src/services/zapo/zapo_connection_policy.js', 'version: "old", recoverFromClientTooOld: false')
+  if (failure.startsWith('transport-') || failure.startsWith('node-')) {
+    await put(`node_modules/zapo-js/dist/${failure.endsWith('esm') ? 'esm/' : ''}transport/${failure.startsWith('node-') ? 'node/WaNodeTransport.js' : 'WaComms.js'}`, '// unpatched source')
+  }
   expect(check().status).not.toBe(0)
 })

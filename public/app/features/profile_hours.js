@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from '../core/html.js?v=4.0.48-ac3f82c0';
+import { escapeHtml as esc } from '../core/html.js?v=4.0.49-ac3f82c0';
 const days = [['sun', 'Domingo'], ['mon', 'Segunda-feira'], ['tue', 'Terça-feira'], ['wed', 'Quarta-feira'], ['thu', 'Quinta-feira'], ['fri', 'Sexta-feira'], ['sat', 'Sábado']];
 const modes = [['specific_hours', 'Horário específico'], ['open_24h', 'Sempre aberta'], ['appointment_only', 'Somente com hora marcada']];
 const time = (v) => `${Math.floor(v / 60)}`.padStart(2, '0') + ':' + `${v % 60}`.padStart(2, '0');

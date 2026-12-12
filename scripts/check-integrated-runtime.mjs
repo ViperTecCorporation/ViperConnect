@@ -25,4 +25,11 @@ for (const file of [
 }
 const policy = read('dist/src/services/zapo/zapo_connection_policy.js')
 if (!policy.includes('WA_VERSION') || !policy.includes('recoverFromClientTooOld: true')) throw new Error('integrated_zapo_policy_missing')
+for (const format of ['', 'esm/']) {
+  for (const component of ['WaComms.js', 'node/WaNodeTransport.js']) {
+    if (!read(`node_modules/zapo-js/dist/${format}transport/${component}`).includes('VIPER_ZAPO_TRANSPORT_GENERATION_V1')) {
+      throw new Error('integrated_zapo_transport_generation_missing')
+    }
+  }
+}
 console.log(JSON.stringify({ application: application.version, zapo: sdk.version, voip: voip.version, voipRevision: expectedRevision, integratedRuntime: 'verified' }))

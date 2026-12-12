@@ -62,16 +62,23 @@ ENV blank; upgrading the dependency does not erase existing overrides. With
 recovery enabled, a manual version is initial, not an absolute pin. See
 [version and reconnection](/en/guide/concepts#whatsapp-version-and-reconnection).
 
-## Version 4.0.48 — unified image
+## Version 4.0.49 — unified image
 
 The release checkout integrates **Zapo 1.13.0**, Redis/SQLite stores **1.4.0**,
 custom plugin **1.0.0-viper.7** and **VoIP 0.1.76** pinned to
 `f7b12960dc3dd4b745caf0fe81296aebdfa13679`. Application/documentation images use
-tag `4.0.48`; availability requires successful workflows and manifest checks.
+tag `4.0.49`; availability requires successful workflows and manifest checks.
 Includes bounded shared RPC, PQ migration/backups, streaming media confirmation
 and idempotent WebRTC acceptance. No ViperChat or native app is published.
 Keep a prior backup and validate real traffic; image downgrade alone does not
 guarantee rollback after PQ use. Publishing does not update production.
+
+Version 4.0.48 was withdrawn after unstable sessions; its GitHub release/tag and
+application image were removed at the operator's request. Version 4.0.49 adds
+Noise-generation isolation, bounded stale-task disposal, flapping recovery and
+transport diagnostics. The initial instability trigger remains unconfirmed:
+validate a single-session canary before wider adoption. See
+[transport isolation and diagnostics](/en/guide/concepts#transport-isolation-and-diagnostics).
 
 ## Version 4.0.46
 

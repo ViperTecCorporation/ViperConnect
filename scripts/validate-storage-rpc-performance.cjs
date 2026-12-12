@@ -15,6 +15,9 @@ assert.equal(url.hostname, '127.0.0.1', 'Only an isolated loopback lab is suppor
 assert.equal(url.port, '5675', 'Do not target the DEV/production broker accidentally')
 assert.equal(url.username, 'rpc_lab')
 const seconds = Math.max(2, Math.min(60, Number(process.env.RPC_LAB_SECONDS || 20)))
+// For an RPC-only A/B, hold the SQL implementation constant in both variants.
+const cacheMode = process.env.RPC_LAB_CACHE_MODE || 'paired'
+assert.ok(['paired', 'legacy', 'shared'].includes(cacheMode))
 const root = mkdtempSync(join(tmpdir(), 'viper-rpc-synthetic-'))
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const percentile = (values, q) => [...values].sort((a,b) => a-b)[Math.max(0, Math.ceil(values.length*q)-1)] || 0
@@ -80,7 +83,7 @@ async function main() {
         counts.committed++
       } else {
         const sql = 'SELECT value FROM uno_kv WHERE key=? AND (expires_at IS NULL OR expires_at>?)'
-        const value = data.variant === 'legacy'
+        const value = (cacheMode === 'paired' ? data.variant : cacheMode) === 'legacy'
           ? db.native.prepare(sql).get(data.key, Date.now())?.value
           : db.getValue(data.key)
         assert.ok(value?.length === 512)
@@ -119,7 +122,7 @@ async function main() {
       assert.equal(q.messageCount,0,'backlog must drain')
       assert.equal(Object.keys(faults).length,0,'no faults in the defined sustained load')
       if (variant==='shared' && rate===25) assert.ok(percentile(waits,.95)<500,'25 RPC/s simple work must have p95 wait <500ms')
-      console.log(JSON.stringify({variant,rate,seconds,completed:latencies.length,faults,queueReady:q.messageCount,p95Ms:round(percentile(latencies,.95)),waitP95Ms:round(percentile(waits,.95)),nodeCpuPercent:round((node.user+node.system)/duration/10),rabbitCpuPercent:rabbitBefore===undefined||rabbitAfter===undefined?null:round((rabbitAfter-rabbitBefore)/duration/10),sqlPrepares:counts.prepares-preparedBefore,replyQueues:variant==='legacy'?counts.legacyQueues-createdBefore:shared.snapshot().replyQueuesCreated,pending:variant==='shared'?shared.snapshot().pending:0,rssMiB:round(process.memoryUsage().rss/1048576),eventLoopP99Ms:round(loop.percentile(99)/1e6)}))
+      console.log(JSON.stringify({variant,cacheMode,rate,seconds,completed:latencies.length,faults,queueReady:q.messageCount,p95Ms:round(percentile(latencies,.95)),waitP95Ms:round(percentile(waits,.95)),nodeCpuPercent:round((node.user+node.system)/duration/10),rabbitCpuPercent:rabbitBefore===undefined||rabbitAfter===undefined?null:round((rabbitAfter-rabbitBefore)/duration/10),sqlPrepares:counts.prepares-preparedBefore,replyQueues:variant==='legacy'?counts.legacyQueues-createdBefore:shared.snapshot().replyQueuesCreated,pending:variant==='shared'?shared.snapshot().pending:0,rssMiB:round(process.memoryUsage().rss/1048576),eventLoopP99Ms:round(loop.percentile(99)/1e6)}))
     }
   }
   // Broker stays real; a slow owner causes admission pressure, not unlimited RAM.

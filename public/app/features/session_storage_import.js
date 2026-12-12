@@ -1,5 +1,5 @@
-import { ApiError } from '../core/api.js?v=4.0.48-ac3f82c0';
-import { escapeHtml as e } from '../core/html.js?v=4.0.48-ac3f82c0';
+import { ApiError } from '../core/api.js?v=4.0.49-ac3f82c0';
+import { escapeHtml as e } from '../core/html.js?v=4.0.49-ac3f82c0';
 const base = '/manager/storage';
 const maximum = 256 * 1024 * 1024;
 const terminal = (task) => !!task && ['ready', 'failed', 'interrupted'].includes(task.status);

@@ -1,5 +1,5 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.48-ac3f82c0';
-import { t } from '../core/i18n.js?v=4.0.48-ac3f82c0';
+import { escapeHtml as e } from '../core/html.js?v=4.0.49-ac3f82c0';
+import { t } from '../core/i18n.js?v=4.0.49-ac3f82c0';
 const number = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? String(Math.round(value * 100) / 100) : '—';
 export function renderResourceWorkload(value) {
     const fact = (name, n) => `<div><dt>${e(name)}</dt><dd>${e(number(n))}</dd></div>`;

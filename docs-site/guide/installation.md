@@ -86,16 +86,23 @@ vazios; atualizar a dependência não apaga overrides existentes. Com recuperaç
 ativa, a versão manual é inicial, não um pin absoluto. Veja
 [versão e reconexão](/guide/concepts#versão-whatsapp-e-reconexão).
 
-## Versão 4.0.48 — imagem unificada
+## Versão 4.0.49 — imagem unificada
 
 O checkout de release integra **Zapo 1.13.0**, stores Redis/SQLite **1.4.0**,
 plugin próprio **1.0.0-viper.7** e **VoIP 0.1.76** na revisão imutável
 `f7b12960dc3dd4b745caf0fe81296aebdfa13679`. As imagens de aplicação e documentação
-usam a tag `4.0.48`; disponibilidade depende do workflow concluído e do manifesto.
+usam a tag `4.0.49`; disponibilidade depende do workflow concluído e do manifesto.
 Inclui RPC reutilizável/limitado, migração e backups PQ, confirmação de mídia
 por stream e atendimento WebRTC idempotente. Não publica ViperChat ou apps.
 Backup anterior e homologação real continuam necessários; após uso de PQ,
 downgrade de imagem não garante rollback. A publicação não atualiza a VPS.
+
+A 4.0.48 foi retirada por instabilidade de sessões, com release/tag Git e imagem
+de aplicação removidas a pedido do operador. A 4.0.49 inclui isolamento da geração
+Noise, descarte limitado de tarefas antigas, recuperação durante oscilações e
+diagnósticos de transporte. A causa inicial da instabilidade não foi isolada:
+homologue a candidata com uma sessão antes de ampliar o uso. Mais detalhes em
+[isolamento e diagnóstico](/guide/concepts#isolamento-e-diagnóstico-do-transporte).
 
 ## Versão 4.0.46
 

@@ -56,6 +56,36 @@ Mobile Primary mantém `deviceInfo.appVersion` e sua política anterior, sem ENV
 Web nem recuperação Android automática sobre credenciais iOS. Esse erro não
 autoriza apagar credenciais, SQLite ou refazer QR.
 
+### Isolamento e diagnóstico do transporte
+
+Na 4.0.49, o worker isola tarefas de recebimento pela
+conexão Noise que as originou. Trabalho ainda enfileirado/decodificado de uma
+conexão descartada não é executado pela nova. Um handler já iniciado não pode
+enviar seu recibo pela conexão substituta. Não há replay automático de envios;
+a redelivery de entrada e a deduplicação existentes continuam responsáveis pela
+retomada. Credenciais, dados persistentes, certificados e protocolo PQ não são
+alterados. A correção Node aplica-se às distribuições CJS/ESM da Zapo 1.13.0;
+uma versão SDK diferente exige revisão e a instalação falha explicitamente.
+
+O watchdog continua observando o estado local a cada 15s, sem pings adicionais.
+Breves retornos online não zeram o episódio de falha: isso exige 30s contínuos
+de disponibilidade observada. Uma nova observação offline após 60s do episódio
+permite recuperar somente a sessão afetada, pelo fluxo de lease/backoff existente.
+Tentativas do watchdog ficam espaçadas por pelo menos 60s. Desconexão manual,
+perda de posse e mudança de geração continuam prevalecendo.
+
+`ZAPO_TRANSPORT_DIAGNOSTIC` registra uma lista fixa de eventos: falha de decode/
+handshake Noise, saturação de fila, keepalive, abertura ou fechamento de socket.
+Inclui hash de sessão e contadores numéricos limitados, nunca stanza, conteúdo,
+URL, erro bruto, token ou chave. O limite é um registro por evento/sessão a cada
+30s, com contagem das repetições suprimidas; não habilita trace global.
+
+Esse ajuste não comprova o gatilho inicial da instabilidade relatada na 4.0.48.
+RPC e SDK mudaram juntos; laboratório RPC e testes de reconexão não equivalem
+à homologação de contas reais. Exige a imagem 4.0.49 publicada e um canário
+autorizado; a release/tag Git e a imagem de aplicação 4.0.48 foram retiradas,
+sem reescrever o histórico de commits.
+
 ## 2. O token autentica a instalação
 
 Envie o token em todas as rotas protegidas:

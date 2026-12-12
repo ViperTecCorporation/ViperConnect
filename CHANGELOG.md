@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and follows SemVer when applicable.
 
+## [4.0.49] - 2026-12-12
+
+- Replace withdrawn 4.0.48 with a unified image retaining Zapo 1.13.0, Redis/SQLite stores 1.4.0 and immutable VoIP 0.1.76 (`f7b12960dc3dd4b745caf0fe81296aebdfa13679`). Keep its bounded RPC, media ACK, migration/backup and telephony fixes.
+- Fence inbound handlers, decoded frames and receipts to their originating Noise generation; settle queued stale work without replacing the bounded queue or replaying outbound messages. Preserve keepalive, queries and new outbound messages.
+- Require 30 seconds of observed continuous uptime before resetting the watchdog's failure episode, and space recovery attempts by at least 60 seconds. Preserve manual-disconnect and ownership fences.
+- Add allowlisted, rate-limited transport diagnostics without raw payloads or credentials, plus image guards for both patched SDK module formats.
+- Record RPC-only and paired SQL/RPC benchmarks and the red/green transport regression tests. The initial production disconnect trigger remains unconfirmed; synthetic validation does not replace an authorized real-account canary. Publication does not deploy to production.
+
+## [4.0.48] - withdrawn 2026-12-12
+
+- Withdrawn after the operator reported unstable sessions; rollback to 4.0.47 stabilized them. GitHub release/tag and the application GHCR version were removed at the operator's request. Preserve commit history and incident evidence; do not reinstall 4.0.48.
+
 ## [4.0.43] - 2026-11-16
 
 - Add administrator-only service restart controls through a separate allowlisted Docker/systemd agent, with explicit confirmation, durable idempotency and bounded safety checks. Docker Swarm is not supported by this agent.

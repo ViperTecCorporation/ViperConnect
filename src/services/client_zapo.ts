@@ -80,6 +80,7 @@ import { BoundedTtlSet } from '../utils/bounded_ttl_cache'
 import { createYouTubeLinkPreviewResolverForTransport } from './messages/youtube_link_preview'
 import { zapoOperationDeadline } from './zapo/zapo_operation_deadline'
 import { companionDiagnosticLogger } from './mobile_primary/companion_diagnostic_logger'
+import { transportDiagnosticLogger } from './zapo/zapo_transport_diagnostics'
 import { recordSessionMessageEvent } from './messages/session_message_events'
 import { publishOwnedSqliteConnectionState } from './session_storage/connection_state'
 import { getRedis, clearConnectCount } from './redis'
@@ -97,7 +98,7 @@ type LeaseFactory = (phone: string) => RedisLease
 
 const defaultClientFactory: ClientFactory = (options, runConnect) =>
   guardZapoSdkConnect(new ZapoWaClient(options, observeStorageDrain(companionDiagnosticLogger(
-    new PinoLogger(logger.child({ scope: 'zapo' }), 'error'),
+    transportDiagnosticLogger(new PinoLogger(logger.child({ scope: 'zapo' }), 'error'), options.sessionId || ''),
     !!options.companionHost && process.env.MOBILE_PRIMARY_DIAGNOSTICS === 'true',
     options.sessionId || '',
   ), options.sessionId || '')) as ZapoClient, runConnect)

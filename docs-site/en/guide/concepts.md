@@ -55,6 +55,36 @@ owner. Mobile Primary retains `deviceInfo.appVersion` and its previous policy,
 without Web ENV or automatic Android versions on iOS credentials. This error
 does not justify deleting credentials, SQLite or pairing again.
 
+### Transport isolation and diagnostics
+
+Version 4.0.49 fences inbound work to its originating Noise connection.
+Queued or decoded work from a discarded connection cannot run on its replacement;
+an already-running handler cannot send its receipt through the new connection.
+Outbound messages are not automatically replayed. Existing inbound redelivery and
+deduplication remain responsible for recovery. Credentials, persistent data,
+certificate checks and PQ policy are unchanged. This Node-only fix covers both
+CJS/ESM distributions of Zapo 1.13.0; another SDK version requires review and
+installation fails explicitly instead of silently applying an outdated patch.
+
+The watchdog still samples local transport state every 15s without extra pings.
+A brief Online interval no longer resets the failure episode: that requires 30s
+of continuously observed availability. An Offline sample at least 60s after the
+episode began can recover only that session through existing lease/backoff checks.
+Watchdog attempts are at least 60s apart. Manual disconnect, ownership loss and
+generation changes continue to take precedence.
+
+`ZAPO_TRANSPORT_DIAGNOSTIC` observes a fixed allowlist: Noise decode/handshake,
+queue saturation, keepalive and socket open/close failures. It includes a session
+hash and bounded numeric counters, never stanzas, content, URLs, raw errors,
+tokens or keys. At most one record per event/session every 30s includes the count
+of suppressed repetitions; global trace is not enabled.
+
+This does not establish the initial trigger of the reported 4.0.48 instability.
+RPC and SDK changed together; RPC benchmarks and reconnection tests do not replace
+real-account validation. The published 4.0.49 image and an authorized canary are
+required. The 4.0.48 GitHub release/tag and application image were withdrawn
+without rewriting commit history.
+
 ## 2. The token authenticates the installation
 
 ```http

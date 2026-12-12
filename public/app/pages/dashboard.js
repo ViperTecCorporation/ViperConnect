@@ -1,8 +1,8 @@
-import { escapeHtml } from '../core/html.js?v=4.0.48-ac3f82c0';
-import { icon } from '../components/icons.js?v=4.0.48-ac3f82c0';
-import { renderStatus } from '../components/status.js?v=4.0.48-ac3f82c0';
-import { filterSessions, isLegacySession, isOnlineStatus, isSessionStorageFixture, sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.48-ac3f82c0';
-import { t } from '../core/i18n.js?v=4.0.48-ac3f82c0';
+import { escapeHtml } from '../core/html.js?v=4.0.49-ac3f82c0';
+import { icon } from '../components/icons.js?v=4.0.49-ac3f82c0';
+import { renderStatus } from '../components/status.js?v=4.0.49-ac3f82c0';
+import { filterSessions, isLegacySession, isOnlineStatus, isSessionStorageFixture, sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.49-ac3f82c0';
+import { t } from '../core/i18n.js?v=4.0.49-ac3f82c0';
 export const renderDashboard = ({ sessions, query, status, loading, refreshIn, visibleLimit, canCreate = true, mobileButton = '', mobileGrid = '', backupPanel = '', canManageResources = false, mobileSessionPhones = [] }) => {
     const excluded = new Set(canCreate && mobileGrid ? mobileSessionPhones : []);
     const filtered = filterSessions(sessions.filter(session => !excluded.has(sessionPhone(session))), query, status);

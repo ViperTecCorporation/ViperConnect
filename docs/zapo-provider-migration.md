@@ -37,6 +37,23 @@ Contrato e limites: [Contatos](../docs-site/guide/contacts.md#recuperar-criptogr
   `ZAPO_TRANSPORT_RECOVERY`. Online nao comprova entrega ponta a ponta.
 - Exige nova imagem/atualizacao do worker; reinicio da imagem antiga nao aplica.
 
+### Correção de tarefas de conexões descartadas (após 4.0.48)
+
+`scripts/patch-zapo-transport.cjs` isola a fila de handlers e o caminho de recibos
+pela sessão Noise/geração de origem na Zapo 1.13.0. O `postinstall` valida ambas
+as distribuições CJS/ESM antes de aplicar; outra versão ou âncora divergente falha.
+O contexto assíncrono só é ativo durante o handler: timers permanentes de
+keepalive não ficam vinculados para sempre à primeira conexão. Não altera chaves,
+certificados, PQ, limites da fila ou política de repetição de envios.
+`check-integrated-runtime.mjs` exige o marcador nos dois formatos da imagem.
+
+O watchdog retém o episódio de falha durante oscilações; apenas 30s contínuos
+online zeram a janela. Observação offline após 60s pode recuperar a sessão pelo
+fluxo de lease/backoff existente, com tentativas espaçadas em pelo menos 60s.
+`ZAPO_TRANSPORT_DIAGNOSTIC` observa eventos SDK exatos mesmo mantendo seu nível
+normal `error`, sem trace ou dados brutos, limitado por evento/sessão/30s.
+Ver [evidência e limites](zapo-transport-generation-dev-validation-20261212.md).
+
 ## Atualização 1.13 e persistência PQ
 
 A atualização 1.13.0 usa stores Redis/SQLite 1.4.0 e preserva o plugin VoIP

@@ -1,5 +1,11 @@
 # ViperConnect 4.0.48 — Zapo 1.13, RPC e atendimento WebRTC
 
+> **RETIRADA em 12/12/2026. Não instalar.** Após instabilidade de sessões em
+> produção, o operador estabilizou com rollback para 4.0.47. A release/tag Git
+> e a imagem de aplicação 4.0.48 foram excluídas a pedido do operador. O histórico
+> abaixo é preservado como evidência, não como recomendação. A sucessora é a
+> [4.0.49](release-4.0.49.md), cuja homologação real continua separada do build.
+
 Imagem unificada: `ghcr.io/viperteccorporation/viperconnect:4.0.48`.
 Documentação: `ghcr.io/viperteccorporation/viperconnect-docs:4.0.48`.
 VoIP incorporado: **0.1.76**, revisão imutável
