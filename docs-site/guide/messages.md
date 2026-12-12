@@ -1,5 +1,15 @@
 # Envio de mensagens
 
+## Aceite do envio não depende da cópia auxiliar
+
+No worker Zapo, a confirmação de aceite é enfileirada antes do cache/eco de
+mídia. O cache por link usa streaming e prazo próprio de 60 segundos; falha
+posterior retoma a conclusão, sem reenviar quando há evidência persistida do
+aceite. `sent` não significa entregue/lido. Consulte [confirmação e limites de
+retry](./webhooks#confirmação-de-envio-e-cache-auxiliar-de-mídia-zapo), inclusive
+deduplicação do consumidor e falhas de conexão antes do aceite. Não há alteração
+de autenticação, formato do envio ou reparação automática de mensagens antigas.
+
 ## Experimento de redução das cópias Redis
 
 Existe um protótipo de dev, **não ligado aos leitores/gravações da aplicação**,

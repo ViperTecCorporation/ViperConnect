@@ -24,6 +24,61 @@ Custom labels are not grouped heuristically; a unique stable
 instances. `/admin/resources` separates `components` from `historicalComponents`,
 while per-ID historical queries remain available.
 
+## Storage and RPC
+
+Process details include **Storage/RPC diagnostics**: pending calls, oldest wait,
+admission rejections, timeouts, reply consumers and shared in-flight reads, plus
+at most eight operation/SQL-fingerprint rows. Counters are process-local since
+startup, not per phone. Wait includes transport/setup; p95 uses histogram buckets.
+Wait averages include valid timestamps only; legacy requests without them show
+**—**, never a fabricated zero.
+SQL covers Uno queries only, not SDK internals. No arguments, SQL text, message
+content or credentials are exported; collecting counters does not scan databases.
+The optional `workload` field uses the existing admin authorization. It is kept
+in the latest sample/index, not repeated in RAM/CPU history rollups.
+
+RPC reuses one exclusive reply queue/consumer per caller connection, correlating
+responses by request ID. Business queues, owner/generation checks and the identity
+lane remain. Reconnection replaces the reply queue; late responses cannot reopen
+calls. Publisher confirmation does not prove a storage commit.
+If old-channel teardown is delayed, unconfirmed buffers keep their quota and
+replacement waits for cleanup instead of accumulating more channels.
+
+Per-process limits: `AMQP_RPC_MAX_PENDING=64` (1–4096),
+`AMQP_RPC_MAX_PER_SCOPE=8` (1–512), and
+`AMQP_RPC_MAX_PENDING_BYTES=16777216` (1–268435456). Invalid values use defaults.
+Scope is queue/session; eight slots are reserved for the identity lane, keeping
+at least one ordinary slot for small ceilings. Admission rejects before request
+publication. Byte budgets cover retained request/reply buffers, not all heap/RSS
+or results already delivered to callers.
+
+Identical concurrent reads share in-flight work, with independent decoding per
+caller. Completed results, media and entire contact lists are not cached. Writes
+fence earlier shared reads in that process. Existing 15-second read deadlines
+and configured mutation timeouts remain; independent lanes are not a transaction.
+
+Transport failure after publishing a mutation yields
+`503 session_storage_result_uncertain`: it may still commit at the owner. Do not
+blindly retry. Queue jobs use the existing non-retryable/dead-letter path for
+reconciliation; this does not cancel or roll back the accepted write. Rejection
+before publication remains `503 session_storage_worker_unavailable` with no
+execution of that attempt. There is no distributed exactly-once guarantee.
+An explicit unroutable return from the broker is also known unavailability,
+not an uncertain write outcome.
+
+SQLite reuses at most 16 prepared read statements per Uno connection, without a
+result cache. The native binding retains values: only SELECT with up to 16 small
+scalar bindings (text up to 128 bytes, 1 KiB total) is eligible. Writes, BLOBs and
+large parameters are never cached. DDL invalidates them; closing releases references. WAL,
+`synchronous=FULL`, page-cache budgets and the canonical writer remain unchanged.
+Prefetch/writer concurrency is not increased. `UNO_LOG_LEVEL=info` is recommended
+for operations; debug should be temporary. Installing code does not change ENV.
+
+`scripts/validate-storage-rpc-performance.cjs` uses an isolated loopback RabbitMQ
+and synthetic SQLite fixtures, without WhatsApp or production data. It does not
+prove every production slow query is fixed. Production rollout requires separate
+validation, rollback preparation and authorization.
+
 ## Reading the numbers
 
 Linux containers use cgroup v2 memory minus `inactive_file`, approximately matching

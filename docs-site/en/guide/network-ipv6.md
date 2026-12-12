@@ -102,6 +102,32 @@ applies after backup restore: transport is detected from stored credentials.
 Explicit proxies are never bypassed; SOCKS is not supported by the current
 Zapo mobile TCP transport.
 
+### Multi-WAN: worker and host can use different source addresses
+
+Changing the host route's preferred IPv6 source does not select the source used
+by Docker MASQUERADE. Validate HTTPS and UDP/STUN **inside the worker**; a host
+probe alone does not prove which ISP carries Zapo media.
+
+The privileged `deploy/ipv6-ddns` updater supports:
+
+```dotenv
+PRIMARY_PROVIDER=conecta
+DOCKER_IPV6_EGRESS_SUBNET=fd42:756e:6f61::/64
+```
+
+Use the bridge's actual ULA subnet. Disabled by default, this option maintains
+one scoped SNAT rule ahead of MASQUERADE for that subnet and `IPV6_INTERFACE`,
+using the currently selected healthy provider address. Prefix renewal/fallback
+therefore does not retain a stale public IP. It does not modify IPv4, expose
+ports, flush conntrack or restart applications. Existing connections keep their
+old mappings; validate new connections and calls. Reconciliation after reboot
+or Docker rule changes occurs on the next timer cycle, not instantly.
+
+Rollback requires pausing the timer, restoring private script/ENV backups and
+deleting only the exact rule tagged `vipertec-ipv6-ddns:docker-egress`. Emptying
+the ENV does not remove installed rules. See the package README for tests,
+backups and rollback; never flush the entire NAT table.
+
 ## 3. Publish the web container over IPv6
 
 The recommended topology is:

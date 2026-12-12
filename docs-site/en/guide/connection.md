@@ -2,7 +2,7 @@
 
 ## Zapo SDK version
 
-The `zapo-js` dependency is pinned to **1.12.2**. In addition to the 1.12.0
+The `zapo-js` dependency is pinned to **1.13.0**. In addition to the 1.12.0
 receipt, group and MEX/Argo fixes, it recognizes audio/Lottie stickers, preserves
 quotes/expiration inside envelopes, and skips resends for `sender_drop`
 (primary-phone-only content). See the [webhook contract](./webhooks#audio-stickers).
@@ -15,6 +15,19 @@ does not automatically implement new group or catalog endpoints.
 The SDK's forced Signal session rebuild option is not automatically enabled
 by the application. See [Recover a contact's encryption](./contacts#recover-contact-encryption)
 for the manual per-contact maintenance action.
+
+Redis/SQLite stores are pinned to **1.4.0**. This release adds `status` stanza
+ACKs, own-message addon fixes and Redis cleanup/TTL optimizations, with fallback
+for servers lacking GETEX/UNLINK. These complement the RPC improvement; they
+do not prove RAM savings for every production workload.
+
+Signal PQXDH requires server flags `pq_keys_upload` and
+`pq_1on1_message_enabled`, a compatible store and ML-KEM runtime. **Noise PQ
+stays off by default**: the application does not set `noisePq`. There is no new
+public Manager/ENV toggle. Persistent keys require compatible
+[backup/storage](./session-storage#zapo-113-and-post-quantum-keys).
+The SDK upgrade does not replace the custom VoIP plugin with upstream video
+features. Source: [Zapo 1.13.0](https://github.com/vinikjkkj/zapo/releases/tag/v1.13.0).
 
 Register a phone number with the Zapo engine, then request either a QR code or
 pairing code. Keep the same connection type until the session is deregistered.

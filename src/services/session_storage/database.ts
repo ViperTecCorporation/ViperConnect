@@ -3,6 +3,8 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Config } from '../config'
 import { assertSqliteWalSafeVersion } from './sqlite_safety'
 import { SESSION_COMPATIBILITY_DATA_FAMILIES } from './source_scope'
+import { createHash } from 'node:crypto'
+import { sqlDiagnostics } from '../workload_diagnostics'
 
 export type SessionStorageSelection = {
   backend: 'redis' | 'sqlite'; storageId: string; owner: string; generation: number
@@ -52,6 +54,8 @@ export class SessionDatabase {
   private readonly native: NativeDatabase
   private closed = false
   private transactionDepth = 0
+  private readonly statements = new Map<string, { statement: Statement; fingerprint: string }>()
+  private prepared = 0
   constructor(readonly path: string) {
     this.native = new (sqlite().DatabaseSync)(path)
     try { assertSqliteWalSafeVersion(this.native.prepare('SELECT sqlite_version() AS version').get()?.version) }
@@ -75,10 +79,36 @@ export class SessionDatabase {
     `)
   }
   private ensureOpen() { if (this.closed) throw new Error('session_storage_connection_closed') }
-  exec(sql: string): void { this.ensureOpen(); this.native.exec(sql) }
-  run(sql: string, params: readonly unknown[] = []) { this.ensureOpen(); const result = this.native.prepare(sql).run(...params); return { changes: Number(result.changes), lastInsertRowid: result.lastInsertRowid } }
-  get<T extends Record<string, any> = Record<string, any>>(sql: string, params: readonly unknown[] = []): T | undefined { this.ensureOpen(); return this.native.prepare(sql).get(...params) as T | undefined }
-  all<T extends Record<string, any> = Record<string, any>>(sql: string, params: readonly unknown[] = []): T[] { this.ensureOpen(); return this.native.prepare(sql).all(...params) as T[] }
+  exec(sql: string): void {
+    this.ensureOpen()
+    if (/\b(CREATE|ALTER|DROP|REINDEX|VACUUM|ATTACH|DETACH)\b/i.test(sql)) this.statements.clear()
+    this.native.exec(sql)
+  }
+  private query<T>(sql: string, params: readonly unknown[], operation: (statement: Statement) => T): T {
+    this.ensureOpen()
+    // Node SQLite retains bindings after run/get. Never retain BLOB writes or
+    // large parameters in cached native statements. This is not a result cache.
+    const parameterBytes = params.reduce<number>((size, value) => size + (value == null ? 0
+      : typeof value === 'number' || typeof value === 'bigint' ? 8
+      : typeof value === 'string' && Buffer.byteLength(value) <= 128 ? Buffer.byteLength(value) : Infinity), 0)
+    const cacheable = /^\s*SELECT\b/i.test(sql) && sql.length <= 8192 && parameterBytes <= 1024 && params.length <= 16
+    let cached = cacheable ? this.statements.get(sql) : undefined
+    if (!cached) {
+      cached = { statement: this.native.prepare(sql), fingerprint: createHash('sha256').update(sql).digest('hex').slice(0, 12) }
+      this.prepared++
+      if (cacheable) {
+        if (this.statements.size >= 16) this.statements.delete(this.statements.keys().next().value!)
+        this.statements.set(sql, cached)
+      }
+    } else { this.statements.delete(sql); this.statements.set(sql, cached) }
+    const finish = sqlDiagnostics.begin(cached.fingerprint)
+    try { const result = operation(cached.statement); finish(true); return result }
+    catch (error) { finish(false); throw error }
+  }
+  statementStats() { return { cached: this.statements.size, prepared: this.prepared, limit: 16 } }
+  run(sql: string, params: readonly unknown[] = []) { const result = this.query(sql, params, statement => statement.run(...params)); return { changes: Number(result.changes), lastInsertRowid: result.lastInsertRowid } }
+  get<T extends Record<string, any> = Record<string, any>>(sql: string, params: readonly unknown[] = []): T | undefined { return this.query(sql, params, statement => statement.get(...params)) as T | undefined }
+  all<T extends Record<string, any> = Record<string, any>>(sql: string, params: readonly unknown[] = []): T[] { return this.query(sql, params, statement => statement.all(...params)) as T[] }
   transaction<T>(work: () => T): T {
     this.ensureOpen()
     if (this.transactionDepth) return work()
@@ -130,7 +160,7 @@ export class SessionDatabase {
     })
   }
   async backup(destination: string): Promise<void> { this.ensureOpen(); if (resolve(destination) === resolve(this.path) || existsSync(destination)) throw new Error('session_storage_backup_target_exists'); await sqlite().backup(this.native, destination) }
-  close() { if (!this.closed) { this.native.close(); this.closed = true } }
+  close() { if (!this.closed) { this.statements.clear(); this.native.close(); this.closed = true } }
 }
 
 export function openSessionDatabase(phone: string, config: SqliteSessionConfig, options: { create?: boolean } = {}): SessionDatabase {

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ViperConnect API
-  version: 4.0.47
+  version: 4.0.48
   description: |
     API ViperConnect para sessões Zapo, com rotas de compatibilidade de payload.
     - Endpoints versionados aceitam prefixos como `v15`, `v22` ou `v25` (ex.: `v25/{phone}/messages`).
@@ -1072,7 +1072,7 @@ paths:
       tags: [Manager]
       summary: Suspender e exportar sessão Zapo Redis em segundo plano
       security: [{ AdminToken: [] }]
-      description: 'Administrador autenticado. Fluxo manual Redis: runtime Zapo 1.11.0 e store-redis 1.3.0; restaura arquivos com origem Zapo 1.9.0 ou 1.11.0. SQLite é recusado antes de suspender com session_backup_sqlite_requires_session_storage_endpoint; usar /{version}/{phone}/storage/backups e restores para .viperstorage. Suspende a origem Redis e gera .vipersession criptografado stream-v2 em blocos, disponível por 24 horas. Sem teto global; blocos de até 4 MiB e DUMP base64 até 2000000 caracteres. Não trunca. Falha recupera autoConnect anterior se ainda controlar a configuração; sucesso mantém a origem suspensa.'
+      description: 'Administrador autenticado. Fluxo manual Redis: runtime Zapo 1.13.0 e store-redis 1.4.0; restaura este par e origens Zapo 1.9.0, 1.11.0, 1.12.0, 1.12.1 ou 1.12.2 com store 1.3.0. Pares mistos ou desconhecidos são recusados; arquivos novos preservam chaves PQ e não garantem downgrade. SQLite é recusado antes de suspender com session_backup_sqlite_requires_session_storage_endpoint; usar /{version}/{phone}/storage/backups e restores para .viperstorage. Suspende a origem Redis e gera .vipersession criptografado stream-v2 em blocos, disponível por 24 horas. Sem teto global; blocos de até 4 MiB e DUMP base64 até 2000000 caracteres. Não trunca. Falha recupera autoConnect anterior se ainda controlar a configuração; sucesso mantém a origem suspensa.'
       requestBody:
         $ref: '#/paths/~1manager~1mobile-devices~1{id}~1backup-tasks/post/requestBody'
       responses:
@@ -1314,7 +1314,7 @@ paths:
       tags: [Manager]
       summary: Gerar backup em segundo plano
       security: [{ AdminToken: [] }]
-      description: 'Somente administrador. Exportação manual Redis em .viperdevice; runtime Zapo 1.11.0 e store-redis 1.3.0. SQLite retorna mobile_backup_sqlite_requires_session_storage_endpoint antes de suspender; utilizar o painel Armazenamento da sessão e o formato .viperstorage. Uma tarefa simultânea. Senha apenas em memória; arquivo cifrado disponível por 24 horas. Reinício não retoma automaticamente; após dez minutos aparece interrupted. Mantém o último resultado por dispositivo.'
+      description: 'Somente administrador. Exportação manual Redis em .viperdevice; runtime Zapo 1.13.0 e store-redis 1.4.0, incluindo chaves PQ quando presentes. SQLite retorna mobile_backup_sqlite_requires_session_storage_endpoint antes de suspender; utilizar o painel Armazenamento da sessão e o formato .viperstorage. Uma tarefa simultânea. Senha apenas em memória; arquivo cifrado disponível por 24 horas. Reinício não retoma automaticamente; após dez minutos aparece interrupted. Mantém o último resultado por dispositivo.'
       requestBody:
         required: true
         content:
@@ -1436,7 +1436,7 @@ paths:
     post:
       tags: [Manager]
       summary: Restaurar dispositivo principal a partir de backup criptografado
-      description: 'Somente administrador em qualquer servidor configurado. .viperdevice até 16 MiB; aceita origem Zapo 1.9.0 ou 1.11.0 e store-redis 1.3.0, no runtime Zapo 1.11.0, mesmo prefixo Redis e DUMP compatível. Destino deste formato permanece Redis, mesmo se o padrão de novas sessões for SQLite; não converte nem mistura formatos. Para .viperstorage usar restore de armazenamento da sessão. Recusa cadastro, configuração ou credenciais preexistentes. Reprotege registro com a chave da stack de destino. Restaura autoConnect=true sem webhooks e solicita conexão ao worker após liberar trava. Exige confirmação da origem desligada; não garante validade remota. Falha de publicação informa warning restore_connection_dispatch_failed sem desfazer a restauração.'
+      description: 'Somente administrador em qualquer servidor configurado. .viperdevice até 16 MiB; no runtime Zapo 1.13.0/store-redis 1.4.0 aceita esse par e origens Zapo 1.9.0, 1.11.0, 1.12.0, 1.12.1 ou 1.12.2 com store 1.3.0, mesmo prefixo Redis e DUMP compatível. Pares mistos ou desconhecidos são recusados. Destino deste formato permanece Redis, mesmo se o padrão de novas sessões for SQLite; não converte nem mistura formatos. Para .viperstorage usar restore de armazenamento da sessão. Recusa cadastro, configuração ou credenciais preexistentes. Reprotege registro com a chave da stack de destino. Restaura autoConnect=true sem webhooks e solicita conexão ao worker após liberar trava. Exige confirmação da origem desligada; não garante validade remota. Falha de publicação informa warning restore_connection_dispatch_failed sem desfazer a restauração.'
       security: [{ AdminToken: [] }]
       requestBody:
         required: true
@@ -4994,6 +4994,7 @@ paths:
         - Pix copia e cola (cabeçalho BR Code 000201 seguido do identificador 0014br.gov.bcb.pix) preserva o texto integral e desativa a prévia de toda a mensagem, inclusive links separados. Independente de banco/provedor; não acrescenta https nem consulta URLs do código. Proteção de transporte, não validação de pagamento/beneficiário/CRC; códigos truncados também são preservados.
         - Para publicar Status/Stories, use o modelo específico com `to: status@broadcast`.
         - Mídias preservam o formato Cloud API por `link`. Como extensão ViperConnect, também podem usar `base64` puro ou Data URI; a UnoAPI persiste os bytes antes de enfileirar e nunca encaminha o Base64 ao RabbitMQ ou aos webhooks.
+        - Na Zapo, o recibo de aceite do envio é enfileirado antes do cache auxiliar/eco de mídia. `sent` não comprova entrega ou leitura. A cópia auxiliar usa streaming com prazo próprio de 60 segundos; falhas posteriores retomam confirmação/cache/eco sem novo envio quando a chave própria persistida comprova o aceite, inclusive com outgoingIdempotency desligado. Eventos podem repetir o mesmo ID e exigem deduplicação no consumidor; não há garantia exactly-once nem reparação automática do histórico. Falhas pré-aceite mantêm a política de retry existente.
         - PDFs Oracle Reports legados são detectados e normalizados automaticamente antes do upload ao WhatsApp, tanto por `link` quanto por `base64`. O original permanece intacto; PDFs comuns, criptografados, assinados ou com formulário não são convertidos.
       parameters:
         - $ref: '#/components/parameters/PhonePath'
@@ -8910,6 +8911,7 @@ components:
         - { $ref: '#/components/schemas/ResourcePoint' }
         - type: object
           properties:
+            workload: { $ref: '#/components/schemas/ResourceWorkload' }
             id: { type: string, pattern: '^[a-f0-9]{24}$' }
             name: { type: string }
             kind: { type: string }
@@ -8953,6 +8955,52 @@ components:
             archiveState: { type: string, enum: [ready, disabled, error] }
             archivedAt: { type: integer, format: int64 }
             droppedPoints: { type: integer }
+    ResourceWorkload:
+      type: object
+      description: Diagnóstico limitado por processo desde o boot. Espera inclui transporte/preparo do pedido. SQL contém somente fingerprints de consultas Uno, sem parâmetros ou conteúdo; não instrumenta o SDK. Incluído na última amostra, não nos rollups de RAM/CPU.
+      properties:
+        coalescedReads: { type: integer, minimum: 0 }
+        rpc:
+          type: object
+          properties:
+            pending: { type: integer, minimum: 0 }
+            pendingBytes: { type: integer, minimum: 0 }
+            unconfirmed: { type: integer, minimum: 0, description: Publicações ainda sem confirmação; conservam quota mesmo após erro de resposta }
+            oldestPendingMs: { type: number, minimum: 0 }
+            replyConsumers: { type: integer, minimum: 0, maximum: 1 }
+            replyQueuesCreated: { type: integer, minimum: 0 }
+            rejected: { type: integer, minimum: 0, description: Recusas locais antes da publicação }
+            timedOut: { type: integer, minimum: 0 }
+            published: { type: integer, minimum: 0 }
+            completed: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+            lateReplies: { type: integer, minimum: 0 }
+            peakPending: { type: integer, minimum: 0 }
+            blocked: { type: boolean }
+        storage: { $ref: '#/components/schemas/ResourceWorkloadTimings' }
+        sql: { $ref: '#/components/schemas/ResourceWorkloadTimings' }
+    ResourceWorkloadTimings:
+      type: object
+      properties:
+        count: { type: integer, minimum: 0 }
+        errors: { type: integer, minimum: 0 }
+        active: { type: integer, minimum: 0 }
+        operations:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            properties:
+              operation: { type: string, maxLength: 64, description: Nome de operação ou fingerprint SQL; nunca sessão/argumentos }
+              count: { type: integer, minimum: 0 }
+              errors: { type: integer, minimum: 0 }
+              active: { type: integer, minimum: 0 }
+              totalMs: { type: number, minimum: 0 }
+              maxMs: { type: number, minimum: 0 }
+              p95Ms: { type: number, minimum: 0, description: Aproximação por histogramas de faixas }
+              averageWaitMs: { type: number, minimum: 0 }
+              maxWaitMs: { type: number, minimum: 0 }
+              waitCount: { type: integer, minimum: 0, description: Observações com timestamp válido; sem elas os campos de espera ficam ausentes, nunca zero inventado }
     SessionStorageStatus:
       type: object
       required: [backend, owner, state, generation, capability]

@@ -5,6 +5,9 @@ import { readCgroupMemoryMetrics } from '../session_storage/metrics'
 import { measureDisk, DiskMeasurement } from './disk'
 import type { ResourceSample } from './types'
 import { CpuUsageDelta, ProcessCpuSampler } from './cpu'
+import { amqpRpcDiagnostics } from '../../amqp'
+import { sqlDiagnostics, storageDiagnostics } from '../workload_diagnostics'
+import { storageReads } from '../session_storage/read_coalescer'
 
 export const resourceId = (name: string) => createHash('sha256').update(name).digest('hex').slice(0, 24)
 export const inContainer = () => existsSync('/.dockerenv') || existsSync('/run/.containerenv')
@@ -49,6 +52,7 @@ export class ProcessResourceSampler {
       memoryGroup: container ? resourceId('container:' + hostname()) : undefined,
       memorySource: container ? 'container-working-set' : 'process-rss', ...cpu,
       cpuGroup: cpu.cpuSource === 'container' ? resourceId('container:' + hostname()) : undefined,
+      workload: { rpc: amqpRpcDiagnostics?.(), storage: storageDiagnostics.snapshot(), sql: sqlDiagnostics.snapshot(), coalescedReads: storageReads.snapshot().shared },
       ...this.disk, partial: this.disk?.diskPartial }
   }
 }

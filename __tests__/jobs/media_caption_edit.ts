@@ -17,7 +17,8 @@ describe('media caption edit through the incoming worker job', () => {
   const setup = () => {
     const cache = mockDeep<DataStore>(), client = mockDeep<WaClient>(), incoming = mock<Incoming>(), outgoing = mock<Outgoing>()
     cache.loadProviderId.mockImplementation(async id => id === 'uno-original' ? 'provider-original' : undefined)
-    cache.loadKey.mockResolvedValue({ id: 'provider-original', remoteJid: '123@lid', fromMe: true })
+    cache.loadKey.mockImplementation(async id => ['uno-original', 'provider-original'].includes(id)
+      ? { id: 'provider-original', remoteJid: '123@lid', fromMe: true } : undefined)
     const service = new ZapoMessages(client, cache)
     incoming.send.mockImplementation(async (_phone, payload, options) => service.send(payload, options as never))
     const job = new IncomingJob(incoming, outgoing, async () => ({ ...defaultConfig, provider: 'zapo', server: 'server_1', outgoingIdempotency: false,

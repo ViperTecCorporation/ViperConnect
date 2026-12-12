@@ -22,7 +22,6 @@ import logger from './services/logger'
 import { version } from '../package.json'
 import { extractDestinyPhone } from './services/transformer'
 import { isTransientInfraError } from './services/error_utils'
-import { v1 as uuid } from 'uuid'
 import { providerFromQueueName, providerQueueName } from './services/providers/provider_queue'
 import { isWebhookCircuitOpenError, webhookRetryCount } from './services/webhook_circuit_breaker'
 import { payloadLogSummary } from './services/payload_log_summary'
@@ -30,6 +29,7 @@ import { publishConfirmed } from './services/amqp_confirmed_publish'
 import { NonRetryableQueueError } from './services/non_retryable_queue_error'
 import { assertQueueOperationActive, observationHeaders, queueObservation, QueueObservation, withQueueDeadline } from './services/queue_delivery_context'
 import { isHistoryQueue } from './services/history_queue_context'
+import { AmqpRpcClient } from './services/amqp_rpc_client'
 
 export const queueDeadName = (queue: string) => `${queue}.dead`
 export const queueDelayedName = (queue: string) => `${queue}.delayed`
@@ -394,18 +394,11 @@ export const amqpRpc = async <T = unknown>(
   },
 ): Promise<T> => {
   validateRoutingKey(routingKey)
-  const channel = await amqpGetChannel()
   const prefetch = options.prefetch ?? 1
   options.prefetch = prefetch
   options.type = options.type || getExchangeType(exchange)
   await amqpGetExchange(exchange, options.type!, prefetch)
   const { queueMain } = await amqpGetQueue(exchange, queue, routingKey, options)
-  const replyQueue = await channel?.assertQueue('', { exclusive: true, autoDelete: true })
-  if (!channel || !replyQueue) {
-    throw new Error('AMQP channel is not available')
-  }
-
-  const correlationId = uuid()
   const timeoutMs = options.timeoutMs ?? CONSUMER_TIMEOUT_MS
   const { delay, dead, maxRetries = UNOAPI_MESSAGE_RETRY_LIMIT, countRetries = 0 } = options
   if (delay || dead) {
@@ -419,65 +412,27 @@ export const amqpRpc = async <T = unknown>(
     persistent: true,
     deliveryMode: 2,
     headers,
-    replyTo: replyQueue.queue,
-    correlationId,
   }
   if (options.priority) {
     properties.priority = options.priority
   }
 
-  return new Promise<T>(async (resolve, reject) => {
-    let consumerTag = ''
-    const timeoutPid = setTimeout(async () => {
-      try {
-        if (consumerTag) await channel.cancel(consumerTag)
-        await channel.deleteQueue(replyQueue.queue)
-      } catch {}
-      reject(new Error(`timeout ${timeoutMs} is exceeded rpc queue: ${queue}, routing key: ${routingKey}`))
-    }, timeoutMs)
-
-    try {
-      const consumer = await channel.consume(replyQueue.queue, async (message) => {
-        if (!message || message.properties.correlationId !== correlationId) return
-        clearTimeout(timeoutPid)
-        try {
-          if (consumerTag) await channel.cancel(consumerTag)
-          await channel.deleteQueue(replyQueue.queue)
-        } catch {}
-        try {
-          const response = JSON.parse(message.content.toString())
-          if (!response?.ok) {
-            const err = new Error(response?.error?.message || 'AMQP RPC failed')
-            ;(err as any).remote = response?.error
-            reject(err)
-            return
-          }
-          resolve(response.result as T)
-        } catch (error) {
-          reject(error)
-        }
-      }, { noAck: true })
-      consumerTag = consumer.consumerTag
-      const destiny = bindingKey(queueMain.queue, routingKey)
-      const serializedPayload = JSON.stringify(payload)
-      channel.publish(exchange, destiny, Buffer.from(serializedPayload), properties)
-      logger.debug(
-        'Published RPC at exchange %s, with binding key: %s, summary: %s, properties: %s',
-        exchange,
-        destiny,
-        JSON.stringify(payloadLogSummary(payload, serializedPayload)),
-        JSON.stringify(properties)
-      )
-    } catch (error) {
-      clearTimeout(timeoutPid)
-      try {
-        if (consumerTag) await channel.cancel(consumerTag)
-        await channel.deleteQueue(replyQueue.queue)
-      } catch {}
-      reject(error)
-    }
-  })
+  const phone = (payload as any)?.phone || routingKey
+  return rpcClient.request<T>({ exchange, routingKey: bindingKey(queueMain.queue, routingKey),
+    content: Buffer.from(JSON.stringify(payload)), properties, timeoutMs,
+    scope: `${queue}:${phone}`, critical: queue.includes('.session-storage.') && queue.endsWith('.identity') })
 }
+
+const rpcLimit = (name: string, fallback: number, maximum: number) => {
+  const value = Number(process.env[name])
+  return Number.isSafeInteger(value) && value > 0 && value <= maximum ? value : fallback
+}
+const rpcClient = new AmqpRpcClient(() => amqpConnect(), {
+  pending: rpcLimit('AMQP_RPC_MAX_PENDING', 64, 4096), perScope: rpcLimit('AMQP_RPC_MAX_PER_SCOPE', 8, 512),
+  bytes: rpcLimit('AMQP_RPC_MAX_PENDING_BYTES', 16777216, 268435456), reserved: 8,
+})
+export const amqpRpcDiagnostics = () => rpcClient.snapshot()
+export const closeAmqpRpc = () => rpcClient.close()
 
 export const amqpConsume = async (
   exchange: string,

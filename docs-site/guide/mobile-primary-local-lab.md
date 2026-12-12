@@ -122,9 +122,10 @@ WhatsApp aceite o pedido.
 
 ## Limites de backup e restauração de sessões vinculadas
 
-**Compatibilidade atual:** o fluxo manual Redis usa Zapo **1.12.2** com
-`@zapo-js/store-redis` **1.3.0**. Importadores aceitam arquivos produzidos em
-1.9.0, 1.11.0, 1.12.0, 1.12.1 e 1.12.2, preservando identidade, escopo, TTL e integridade;
+**Compatibilidade atual:** o fluxo manual Redis usa Zapo **1.13.0** com
+`@zapo-js/store-redis` **1.4.0**. Importadores aceitam o par 1.13.0/1.4.0 e
+arquivos legados 1.9.0, 1.11.0, 1.12.0, 1.12.1 e 1.12.2 com store 1.3.0,
+preservando identidade, chaves PQ, escopo, TTL e integridade;
 não aceitam versões ou schemas desconhecidos apenas por terem extensão correta.
 Os formatos `.viperdevice` e `.vipersession` continuam criptografados por senha.
 

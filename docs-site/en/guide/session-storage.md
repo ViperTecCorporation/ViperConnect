@@ -8,6 +8,30 @@ This implementation is being validated in development. Publishing code or
 documentation does not migrate production sessions. A local SQLite file does
 not provide automatic failover to another server.
 
+## Zapo 1.13 and post-quantum keys
+
+The updated checkout pins Zapo **1.13.0**, store-redis **1.4.0** and store-sqlite
+**1.4.0**, retaining Uno's shared Node SQLite connection/writer and cache budget.
+The SDK applies additive migrations `0021` (Kyber prekeys, counter and flag) and
+`0022` (static PQ auth key). Classic data is retained; a package upgrade alone
+does not reset pairing. Migrations run on the owning worker.
+
+Redis → SQLite projection includes one-time and last-resort Kyber keys,
+counter/flag, classic and `lid_pq` sessions, and `serverStaticPqKey`. It reads
+only the captured snapshot, never GETEX/PERSIST on the source, never consumes
+prekeys or rejuvenates expired data. Official stores rebuild derived indexes.
+Incomplete records fail before migration promotion. Source cleanup still needs
+fingerprints, lease/generation and verified backup. Metadata-only Redis metrics
+include the new families without exposing their values.
+
+SQLite backups preserve the new bytes. Manual Redis formats accept
+**1.13.0/1.4.0** and audited legacy pairs (Zapo 1.9.0, 1.11.0, 1.12.0, 1.12.1
+or 1.12.2 with store 1.3.0); other combinations fail closed. New archives are
+not advertised as importable by old images. Once PQ sessions exist, a simple
+image downgrade is not a guaranteed rollback: preserve an intact prior backup
+and verify compatibility without deleting keys or running the account twice.
+No production deployment or session migration happens automatically.
+
 ## Browse and maintain session data
 
 Telephony uses the separate [VoIP backup and restore](/en/guide/voip-backups)

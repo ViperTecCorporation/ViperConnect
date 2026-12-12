@@ -1,6 +1,6 @@
-import { escapeHtml } from '../core/html.js?v=4.0.47-b344edad';
-import { t } from '../core/i18n.js?v=4.0.47-b344edad';
-import { icon } from './icons.js?v=4.0.47-b344edad';
+import { escapeHtml } from '../core/html.js?v=4.0.48-ac3f82c0';
+import { t } from '../core/i18n.js?v=4.0.48-ac3f82c0';
+import { icon } from './icons.js?v=4.0.48-ac3f82c0';
 export const renderModal = (id, title, content, options = {}) => `
   <div class="modal-backdrop" data-modal-backdrop="${escapeHtml(id)}">
     <section class="modal ${options.wide ? 'modal--wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${escapeHtml(id)}-title">

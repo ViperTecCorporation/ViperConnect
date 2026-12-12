@@ -1,5 +1,44 @@
 # Webhooks
 
+## Send confirmation and auxiliary media caching (Zapo)
+
+After a Zapo-accepted send, the worker records and queues the `sent` receipt
+**before** downloading/copying media into its cache and publishing the echo.
+A slow or unavailable auxiliary copy must not keep an accepted message waiting
+for send confirmation. `sent` does not mean `delivered` or `read`; those stages
+require actual WhatsApp receipts. Recovery does not replace a known delivered,
+read or played state with `sent`.
+
+The auxiliary copy streams HTTP → storage instead of calling `arrayBuffer()`
+on the entire document. It has its own 60-second transfer deadline, independent
+of `FETCH_TIMEOUT_MS`, without a new ENV setting. S3 keeps its existing bounded
+multipart settings and scheduled deletion. Streaming does not mean zero RAM:
+HTTP buffers and bounded multipart parts are still allocated.
+
+If cache, echo or receipt queuing fails after acceptance, a retry checks the
+persisted own key (`fromMe=true`) and identities in the **same session**, republishes
+the confirmation and resumes completion without calling WhatsApp send again.
+Confirmed cache metadata is reused only for the matching session/message/MIME;
+already staged Base64 media is not downloaded again. This Zapo completion guard
+also applies with `outgoingIdempotency` disabled. An unavailable guard fails
+closed instead of blindly resending. Explicit provider errors remain `failed`,
+never an invented `sent` outcome.
+
+Repeated events retain the same `id` and `provider_message_id`; consumers must
+deduplicate/merge by identity and stage. This is not a distributed exactly-once
+transaction: protection depends on persisted, retained acceptance evidence.
+Existing session/generation fences remain in force during migration and restore.
+Do not remove evidence to force a retry or reuse IDs for other content. Exhausted
+retries may leave auxiliary completion in a dead-letter queue without changing
+a previously accepted send into a failed send.
+
+A transport failure **before** proven acceptance keeps the existing AMQP retry
+policy (normally 60 seconds). An isolated `ECONNRESET` cannot identify whether
+the source storage, WhatsApp or an intermediary reset the connection.
+`OUTGOING_COMPLETION_FAILED` with `phase=post_send` identifies auxiliary failure
+without the signed URL or media content. Existing historical messages are not
+automatically repaired; DEV tests do not mean deployment.
+
 ## Delivery isolation and lag diagnostics
 
 The broker routes live deliveries into 16 fixed durable queues,

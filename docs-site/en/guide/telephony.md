@@ -76,6 +76,23 @@ are exposed by the dedicated telephony process.
 The Manager exposes the mode next to the generated extension credentials so an
 administrator does not need per-customer code exceptions.
 
+## Repeated WebRTC answer responses
+
+The VoIP service runs admission and media-answer application once per pending
+INVITE transaction. Duplicate `2xx` responses arriving during asynchronous
+confirmation await the same operation and receive ACK without applying SDP again
+or sending BYE to the winning dialog. Retransmissions after acceptance also
+receive ACK only. The socket, From tag and CSeq must match the transaction.
+
+Other devices on the same extension remain independent transactions; the first
+valid answer still wins. Rejection, cancellation and genuinely late answers
+still close only their own leg without resurrecting calls or removing a
+replacement. This requires no new permission, ENV or API route and does not
+change codecs, NAT/TURN, SIP/UDP or the apps' native engine. An answered CDR does
+not prove working audio: validate connected DTLS, RTP and two-way voice. The
+server correction is prepared in source; local build/tests do not publish an
+image, deploy it or validate physical devices.
+
 ## Calls and transfers between extensions
 
 The internal coordinator included in VoIP 0.1.73/ViperConnect 4.0.45 connects enabled manual extensions

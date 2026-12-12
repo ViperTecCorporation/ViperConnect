@@ -1,5 +1,44 @@
 # Webhooks
 
+## Confirmação de envio e cache auxiliar de mídia (Zapo)
+
+Depois de um envio aceito pela Zapo, o worker registra e enfileira o recibo
+`sent` **antes** de baixar/copiar a mídia para o cache e publicar o eco. Isso
+evita que uma cópia lenta ou indisponível deixe um envio já aceito como
+"aguardando confirmação". `sent` não significa `delivered` nem `read`: essas
+etapas dependem dos recibos reais do WhatsApp. Um estado entregue/lido/reproduzido já
+conhecido não é substituído por `sent` durante a retomada.
+
+A cópia auxiliar usa stream HTTP → storage, sem `arrayBuffer()` do documento
+inteiro. Há um prazo próprio de 60 segundos para essa transferência, separado
+de `FETCH_TIMEOUT_MS`; não há ENV nova. O S3 mantém os limites internos de
+multipart e o agendamento de remoção existentes. Streaming não significa RAM
+zero: há buffers HTTP e partes multipart limitadas no storage.
+
+Se falhar o cache, o eco ou o enfileiramento do recibo depois do aceite, o retry
+consulta a chave própria persistida (`fromMe=true`) e os IDs da **mesma sessão**:
+republica a confirmação e retoma a conclusão sem chamar o envio ao WhatsApp
+novamente. O cache já confirmado por metadados é reaproveitado quando corresponde
+à sessão, mensagem e MIME; fontes Base64 já preparadas não são baixadas outra vez.
+Isso também protege a conclusão Zapo quando `outgoingIdempotency` está desligado.
+Falha ao consultar a evidência interrompe a tentativa, sem reenvio às cegas.
+Erros explícitos do provider continuam sendo `failed`, nunca `sent` artificial.
+
+Eventos repetidos podem manter o mesmo `id` e `provider_message_id`; o consumidor
+deve deduplicar/mesclar por identidade e etapa. Não é uma transação distribuída
+exactly-once: a proteção depende da evidência de aceite persistida e retida. As
+barreiras existentes de sessão/geração continuam em vigor durante migração e
+restore. Não apague essa evidência para forçar um retry nem reutilize IDs para
+outro conteúdo. Se os retries acabarem, a conclusão auxiliar pode permanecer
+incompleta na fila de falhas, sem transformar um aceite anterior em falha de envio.
+
+Falha de transporte **antes** de haver aceite comprovado mantém a política AMQP
+atual (retentativa normal após 60 segundos). Um `ECONNRESET` isolado não identifica
+se o reset veio do storage de origem, do WhatsApp ou de um intermediário. O log
+`OUTGOING_COMPLETION_FAILED`, com `phase=post_send`, identifica falha auxiliar;
+não contém a URL assinada nem o conteúdo da mídia. A correção não repara
+automaticamente mensagens antigas e testes DEV não equivalem a deploy.
+
 ## Isolamento de entrega e diagnóstico de atraso
 
 O broker roteia entregas ao vivo para 16 filas duráveis fixas

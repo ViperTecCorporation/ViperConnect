@@ -3,7 +3,7 @@
 ## Recuperacao automatica do transporte
 
 A versão Web passa por `VIPERCONNECT_ZAPO_CONNECTION_POLICY`, cujo padrão é
-`WA_VERSION`, exportado pelo SDK instalado (`zapo-js` 1.12.2 nesta atualização,
+`WA_VERSION`, exportado pelo SDK instalado (`zapo-js` 1.13.0 nesta atualização,
 Web `2.3000.1055156383`). Não há uma revisão Web duplicada no ViperConnect:
 atualizar o SDK atualiza o padrão, sem buscar uma versão na rede a cada conexão.
 Web usa `recoverFromClientTooOld=true`: a Zapo busca a revisão atual após 405
@@ -36,6 +36,18 @@ Contrato e limites: [Contatos](../docs-site/guide/contacts.md#recuperar-criptogr
   nao podem reativar a sessao. Logs: `ZAPO_TRANSPORT_STATE_CHANGED` e
   `ZAPO_TRANSPORT_RECOVERY`. Online nao comprova entrega ponta a ponta.
 - Exige nova imagem/atualizacao do worker; reinicio da imagem antiga nao aplica.
+
+## Atualização 1.13 e persistência PQ
+
+A atualização 1.13.0 usa stores Redis/SQLite 1.4.0 e preserva o plugin VoIP
+`1.0.0-viper.7`. Não habilita `noisePq`: o transporte Noise pós-quântico é
+opt-in no SDK. Signal PQXDH depende das flags do servidor, ML-KEM no runtime
+e dos métodos do store; pode ativar sem uma ENV nova. A migração copia as
+prekeys Kyber, o índice last-resort, contador/flag, sessões `lid_pq` e auth
+`serverStaticPqKey` pelo snapshot imutável, sem consumir chaves nem escrever
+na origem. Os backups manuais identificam o par SDK/store e seguem aceitando
+os pares antigos auditados. Retorno para SDK antigo após uso de PQ não é
+garantido só pela troca da imagem. Ver [validação DEV](zapo-1.13-dev-validation-20261212.md).
 
 ## Perfil QR Business
 
@@ -294,6 +306,17 @@ mesma chave. Quando `resendRequested=false`, inclusive para `kind=bot` ou
 explícito ao webhook.
 
 ### Falhas de envio
+
+No `IncomingJob`, o aceite retornado pela Zapo é registrado/enfileirado antes de
+cache/eco auxiliar. `outgoing_media_completion.ts` faz a cópia por stream, com
+prazo próprio de 60 segundos, sem carregar o documento inteiro em `arrayBuffer`.
+Falhas posteriores retomam recibo/cache/eco com a chave própria persistida, sem
+reenvio, mesmo com `outgoingIdempotency=false`. Um erro explícito do provider
+continua prevalecendo sobre um `ok` concomitante. A ausência/indisponibilidade de
+evidência não equivale a aceite; não há transação distribuída exactly-once.
+Timeout/reset pré-aceite mantém a política AMQP atual. Contrato e limites em
+`docs-site/guide/webhooks.md`; reprodução sintética em
+`scripts/validate-outgoing-post-send.cjs`.
 
 Todas as ações que passam pelo envio comum de mensagens — texto, mídias,
 contatos, interativos, enquete, voto, edição, reação, template e raw — entregam

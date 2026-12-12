@@ -1,5 +1,15 @@
 # Messages
 
+## Send acceptance does not depend on the auxiliary copy
+
+The Zapo worker queues provider acceptance before media caching/echo work.
+Link caching streams data with its own 60-second deadline. Later failures resume
+completion without another send when persisted evidence proves acceptance.
+`sent` does not mean delivered/read. See [confirmation and retry limits](./webhooks#send-confirmation-and-auxiliary-media-caching-zapo),
+including consumer deduplication and pre-acceptance connection failures. Sending
+shape and authentication are unchanged; historical messages are not repaired
+automatically.
+
 Received audio stickers use the optional [webhook `sticker.audio`](./webhooks#audio-stickers)
 extension. Typed `sticker.link`/`base64` sends remain visual-only; they do not
 automatically combine sticker and audio.

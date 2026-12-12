@@ -1,9 +1,15 @@
 # Transferência de sessões Zapo entre servidores
 
-Implementação para sessões vinculadas normais com runtime Zapo **1.12.0** e
-Redis store **1.3.0**. Importa arquivos produzidos por Zapo **1.9.0, 1.11.0 ou 1.12.0**,
+Implementação para sessões vinculadas normais com runtime Zapo **1.13.0** e
+Redis store **1.4.0**. Importa arquivos 1.13.0/1.4.0 e legados produzidos por
+Zapo **1.9.0, 1.11.0, 1.12.0, 1.12.1 ou 1.12.2** com store **1.3.0**,
 mantendo validação do schema do store, identidade, escopo, duplicidades e TTL.
 Outras combinações retornam `session_backup_incompatible`, sem importar dados.
+Os novos arquivos incluem prekeys Kyber, índice last-resort, sessões `lid_pq`
+e chave estática PQ de auth quando presentes. Eles não são prometidos como
+compatíveis com versões antigas; downgrade após ativar PQ exige avaliação
+do estado/backup, não apenas trocar a imagem. Noise PQ continua opt-in e
+não é habilitado pela aplicação.
 Baileys, forwarder, SQLite e mobile primary não usam este formato. Mobile primary
 continua com `.viperdevice`; sessões normais usam `.vipersession` com discriminador
 `kind=linked-session`, validado também no backend (não apenas pela extensão).

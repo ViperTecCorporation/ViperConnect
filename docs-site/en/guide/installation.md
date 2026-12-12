@@ -43,7 +43,7 @@ proxy and use strong, unique tokens for every installation.
 
 ## Web version follows the SDK
 
-The current default is the installed Zapo SDK's `WA_VERSION`: **1.12.2** advertises
+The current default is the installed Zapo SDK's `WA_VERSION`: **1.13.0** advertises
 `2.3000.1055156383`. Future dependency upgrades follow the SDK default without
 another revision pinned in ViperConnect. Web 405 recovery stays enabled; Mobile
 Primary retains `deviceInfo.appVersion`.
@@ -61,6 +61,17 @@ session value takes precedence. To follow the SDK, leave both that field and
 ENV blank; upgrading the dependency does not erase existing overrides. With
 recovery enabled, a manual version is initial, not an absolute pin. See
 [version and reconnection](/en/guide/concepts#whatsapp-version-and-reconnection).
+
+## Version 4.0.48 — unified image
+
+The release checkout integrates **Zapo 1.13.0**, Redis/SQLite stores **1.4.0**,
+custom plugin **1.0.0-viper.7** and **VoIP 0.1.76** pinned to
+`f7b12960dc3dd4b745caf0fe81296aebdfa13679`. Application/documentation images use
+tag `4.0.48`; availability requires successful workflows and manifest checks.
+Includes bounded shared RPC, PQ migration/backups, streaming media confirmation
+and idempotent WebRTC acceptance. No ViperChat or native app is published.
+Keep a prior backup and validate real traffic; image downgrade alone does not
+guarantee rollback after PQ use. Publishing does not update production.
 
 ## Version 4.0.46
 

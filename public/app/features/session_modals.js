@@ -1,9 +1,9 @@
-import { icon } from '../components/icons.js?v=4.0.47-b344edad';
-import { renderModal } from '../components/modal.js?v=4.0.47-b344edad';
-import { renderStatus } from '../components/status.js?v=4.0.47-b344edad';
-import { escapeHtml } from '../core/html.js?v=4.0.47-b344edad';
-import { sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.47-b344edad';
-import { t } from '../core/i18n.js?v=4.0.47-b344edad';
+import { icon } from '../components/icons.js?v=4.0.48-ac3f82c0';
+import { renderModal } from '../components/modal.js?v=4.0.48-ac3f82c0';
+import { renderStatus } from '../components/status.js?v=4.0.48-ac3f82c0';
+import { escapeHtml } from '../core/html.js?v=4.0.48-ac3f82c0';
+import { sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.48-ac3f82c0';
+import { t } from '../core/i18n.js?v=4.0.48-ac3f82c0';
 export const renderNewSessionModal = () => renderModal('new-session', t('Nova sessão'), `
     <form class="stack" data-form="new-session">
       <p class="muted">${t('Novas sessões são registradas diretamente no motor Zapo.')}</p>

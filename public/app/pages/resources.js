@@ -1,5 +1,5 @@
-import { icon } from '../components/icons.js?v=4.0.47-b344edad';
-import { t } from '../core/i18n.js?v=4.0.47-b344edad';
+import { icon } from '../components/icons.js?v=4.0.48-ac3f82c0';
+import { t } from '../core/i18n.js?v=4.0.48-ac3f82c0';
 export const renderResourcesPage = (panel) => `
   <div class="resources-page">
     <header class="page-header">

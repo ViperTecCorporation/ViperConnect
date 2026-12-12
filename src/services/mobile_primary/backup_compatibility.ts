@@ -2,15 +2,18 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { MobileDeviceError } from '../mobile_device_service'
 
-// The serialized Redis layout is supplied by this exact store package, not by
-// the WhatsApp client version. These client releases use store-redis 1.3.0;
-// 1.12.1/1.12.2 change message handling, not store/auth serialization.
-export type BackupZapoVersion = '1.9.0' | '1.11.0' | '1.12.0' | '1.12.1' | '1.12.2'
+// Audited package pairs, not a blanket semver promise for encrypted state.
+export type BackupZapoVersion = '1.9.0' | '1.11.0' | '1.12.0' | '1.12.1' | '1.12.2' | '1.13.0'
+export type BackupRedisStoreVersion = '1.3.0' | '1.4.0'
+export const BACKUP_REDIS_STORE_VERSION = '1.4.0' as const
 export const isBackupZapoVersion = (value: unknown): value is BackupZapoVersion =>
-  ['1.9.0', '1.11.0', '1.12.0', '1.12.1', '1.12.2'].includes(value as string)
+  ['1.9.0', '1.11.0', '1.12.0', '1.12.1', '1.12.2', '1.13.0'].includes(value as string)
+
+export const isBackupVersionPair = (zapo: unknown, redisStore: unknown): boolean =>
+  isBackupZapoVersion(zapo) && redisStore === (zapo === '1.13.0' ? '1.4.0' : '1.3.0')
 
 export function validateBackupRuntime(zapo: unknown, redisStore: unknown, code: string): BackupZapoVersion {
-  if (zapo !== '1.12.2' || redisStore !== '1.3.0') throw new MobileDeviceError(400, code)
+  if (zapo !== '1.13.0' || redisStore !== BACKUP_REDIS_STORE_VERSION) throw new MobileDeviceError(400, code)
   return zapo
 }
 

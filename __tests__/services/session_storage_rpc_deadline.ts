@@ -8,6 +8,8 @@ import { executeStorageOperation } from '../../src/services/session_storage/runt
 import { executeStandaloneWebOperation } from '../../src/services/session_storage/standalone_web_worker'
 import { sessionStorageRpc, handleSessionStorageRequest } from '../../src/services/session_storage/rpc'
 import { storageReadTimeout } from '../../src/services/session_storage/rpc_deadline'
+import { RpcTransportError } from '../../src/services/amqp_rpc_client'
+import { NonRetryableQueueError } from '../../src/services/non_retryable_queue_error'
 
 const phone = '999123456789', savedEnv = { ...process.env }
 beforeEach(() => { jest.clearAllMocks(); process.env.UNOAPI_STORAGE_WORKER_ID = 'owner'; jest.mocked(getConfigRedis).mockResolvedValue({ server: 'owner' } as any); jest.mocked(amqpRpc).mockResolvedValue({ value: { ok: true } }) })
@@ -23,6 +25,29 @@ test('explicit read operations have bounded time and epoch deadlines; accepted m
 test('transport timeout/unavailability becomes an explicit safe 503 without raw queue/credentials in the error', async () => {
   jest.mocked(amqpRpc).mockRejectedValue(new Error('timeout private://secret@host'))
   await expect(sessionStorageRpc(phone, { server: 'owner' } as any, 'query.contacts')).rejects.toMatchObject({ code: 503, title: 'session_storage_worker_unavailable' })
+})
+
+test('an uncertain published mutation is terminal for automatic job retries, while pre-publication rejection is safely retryable', async () => {
+  jest.mocked(amqpRpc).mockRejectedValue(new RpcTransportError('timeout', true))
+  const error = await sessionStorageRpc(phone, { server: 'owner' } as any, 'data.setMessage', []).catch(value => value)
+  expect(error).toBeInstanceOf(NonRetryableQueueError)
+  expect(error).toMatchObject({ code: 503, title: 'session_storage_result_uncertain', resultUncertain: true })
+  jest.mocked(amqpRpc).mockRejectedValue(new RpcTransportError('busy', false))
+  await expect(sessionStorageRpc(phone, { server: 'owner' } as any, 'data.setMessage', [])).rejects.toMatchObject({ code: 503, title: 'session_storage_worker_unavailable' })
+  jest.mocked(amqpRpc).mockRejectedValue(new RpcTransportError('unroutable', true))
+  const returned = await sessionStorageRpc(phone, { server: 'owner' } as any, 'data.setMessage', []).catch(value => value)
+  expect(returned).not.toBeInstanceOf(NonRetryableQueueError)
+  expect(returned).toMatchObject({ code: 503, title: 'session_storage_worker_unavailable' })
+})
+
+test('same in-flight reads coalesce without sharing different arguments or generations and each caller decodes its own value', async () => {
+  let release!: (value: any) => void
+  jest.mocked(amqpRpc).mockImplementation(() => new Promise(resolve => { release = resolve }))
+  const a = sessionStorageRpc<any>(phone, { server: 'owner' } as any, 'data.loadUnoId', ['id'])
+  const b = sessionStorageRpc<any>(phone, { server: 'owner' } as any, 'data.loadUnoId', ['id'])
+  await Promise.resolve(); expect(amqpRpc).toHaveBeenCalledTimes(1)
+  release({ value: { mutable: 'original' } }); const [one,two] = await Promise.all([a,b])
+  one.mutable = 'changed'; expect(two.mutable).toBe('original')
 })
 test('expired or malformed reads are rejected before config lookup or owner-side effects', async () => {
   const request = { phone, operation: 'query.contacts', generation: 0, args: [], requestedAt: Date.now() - 20000, deadlineAt: Date.now() - 5000 }

@@ -8,6 +8,30 @@ Esta implementação está em validação no desenvolvimento. Publicar código o
 documentação não migra as sessões de produção. Não há failover automático de
 um arquivo SQLite local para outro servidor.
 
+## Zapo 1.13 e chaves pós-quânticas
+
+O checkout atualizado usa Zapo **1.13.0**, store-redis **1.4.0** e store-sqlite
+**1.4.0**, com a mesma conexão Node SQLite/writer da Uno e sem aumentar caches.
+O SDK aplica migrations aditivas `0021` (prekeys Kyber, contador e flag) e
+`0022` (chave estática PQ de auth). Não remove dados clássicos nem gera novo
+pareamento só por atualizar o pacote. Migrações são executadas pelo worker dono.
+
+A conversão Redis → SQLite inclui chaves Kyber de uso único e last-resort,
+contador/flag, sessões clássicas e `lid_pq`, e `serverStaticPqKey`. Usa apenas
+o snapshot capturado, sem GETEX/PERSIST na origem, sem consumir prekeys e sem
+rejuvenescer registros vencidos. Índices derivados são reconstruídos pelos
+stores oficiais. Dados incompletos falham antes de promover a migração.
+A limpeza continua exigindo fingerprints, lease/geração e backup verificado;
+a estimativa Redis inclui as famílias novas sem ler seu conteúdo.
+
+Backups SQLite preservam os bytes novos no arquivo. Os formatos Redis manuais
+aceitam **1.13.0/1.4.0** e os pares legados auditados (Zapo 1.9.0, 1.11.0,
+1.12.0, 1.12.1 ou 1.12.2 com store 1.3.0); outras combinações são recusadas.
+Arquivos novos não são anunciados como importáveis por imagens antigas.
+Após estabelecer sessões PQ, não há garantia de rollback por simples downgrade:
+preserve backup íntegro anterior e valide compatibilidade, sem apagar chaves
+ou executar duas instâncias da conta. Não há deploy/migração automática da VPS.
+
 ## Explorar e manter os dados da sessão
 
 Para a base de telefonia, use o fluxo separado de

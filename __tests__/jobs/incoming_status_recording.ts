@@ -42,5 +42,6 @@ test('status failure after provider ACK is repaired on redelivery without anothe
   await expect(job.consume('5566000000111', envelope)).resolves.toMatchObject({ ok: { idempotent: true } })
   expect(incoming.send).toHaveBeenCalledTimes(1)
   expect(recordSessionWebhookStatuses).toHaveBeenCalledTimes(2)
-  expect((recordSessionWebhookStatuses as jest.Mock).mock.calls[1][1].entry[0].changes[0].value.statuses[0]).toEqual({ id: 'PUBLIC_ID', status: 'sent' })
+  expect((recordSessionWebhookStatuses as jest.Mock).mock.calls[1][1].entry[0].changes[0].value.statuses[0])
+    .toMatchObject({ id: 'PUBLIC_ID', status: 'sent', provider_message_id: 'NATIVE_ID' })
 })

@@ -13,7 +13,7 @@ import { sessionKeys, sessionRecords } from './stream_records'
 import { restoreStagedStream, validateStreamMeta, StreamSessionMeta } from './stream_restore'
 import { recoverBackupConnection } from './backup_recovery'
 import { MultipartSessionRestore } from './multipart_restore'
-import { assertRedisManualBackup, installedBackupVersion } from '../mobile_primary/backup_compatibility'
+import { assertRedisManualBackup, installedBackupVersion, BACKUP_REDIS_STORE_VERSION } from '../mobile_primary/backup_compatibility'
 
 export const SESSION_TASK_PREFIX = 'session-transfer:{v1}:task:'
 const checkpoint = (phone: string) => `session-transfer:{v1}:completed:${phone}`
@@ -71,7 +71,7 @@ export async function createSessionTransfer() {
     const result = await owned(redis, phone, async (lease, token, renew) => {
       const auth = await new WaAuthRedisStore({ redis, keyPrefix: prefix, sessionId: phone }).load()
       if (!auth?.meJid || auth.deviceInfo) return fail('session_backup_registered_linked_required')
-      const snapshot: StreamSessionMeta = { kind: 'linked-session', version: 2, zapo: versionCheck(), redisStore: '1.3.0', phone, name: String(current.name || phone).slice(0, 80), identityJid: auth.meJid, mode: body.mode, createdAt: new Date().toISOString() }
+      const snapshot: StreamSessionMeta = { kind: 'linked-session', version: 2, zapo: versionCheck(), redisStore: BACKUP_REDIS_STORE_VERSION, phone, name: String(current.name || phone).slice(0, 80), identityJid: auth.meJid, mode: body.mode, createdAt: new Date().toISOString() }
       validateStreamMeta(snapshot)
       const alive = async () => { await renew(); await heartbeat?.() }
       const encrypted = encryptSessionStream(snapshot, sessionRecords(redis, prefix, phone, body.mode, alive), body.password)

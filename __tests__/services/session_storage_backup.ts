@@ -70,6 +70,20 @@ test('new unencrypted streaming backup/restore needs no key and preserves binary
   expect(f.index.put).toHaveBeenCalledTimes(1)
 })
 
+test('encrypted SQLite backup/restore preserves post-quantum keys, auth and counters byte-for-byte', async () => {
+  db.exec('CREATE TABLE signal_kyber_prekey(session_id TEXT,key_id INTEGER,pub_key BLOB,priv_key BLOB,signature BLOB,last_resort INTEGER); CREATE TABLE auth_credentials(session_id TEXT,server_static_pq_key BLOB); CREATE TABLE signal_meta(session_id TEXT,next_kyber_prekey_id INTEGER,pq_migrated INTEGER)')
+  db.prepare('INSERT INTO signal_kyber_prekey VALUES (?,?,?,?,?,?)').run(phone, 9, Buffer.alloc(1568, 1), Buffer.alloc(3168, 255), Buffer.alloc(64, 2), 1)
+  db.prepare('INSERT INTO auth_credentials VALUES (?,?)').run(phone, Buffer.alloc(800, 3))
+  db.prepare('INSERT INTO signal_meta VALUES (?,?,?)').run(phone, 12, 1)
+  const f = fixture(), manifest = await f.service.backup(f.input), path = join(directory, 'restored-pq.sqlite')
+  await f.service.restore({ phone, backupId: manifest.id, password, stagedPath: path })
+  const copy = new Database(path, { readOnly: true })
+  try {
+    for (const table of ['signal_kyber_prekey', 'auth_credentials', 'signal_meta']) expect(copy.prepare(`SELECT * FROM ${table}`).all()).toEqual(db.prepare(`SELECT * FROM ${table}`).all())
+    expect(copy.prepare('PRAGMA quick_check').get()?.quick_check).toBe('ok')
+  } finally { copy.close() }
+})
+
 test('failed upload is not published and does not delete an earlier successful backup', async () => {
   const f = fixture(), good = await f.service.backup(f.input)
   f.store.save.mockRejectedValueOnce(new Error('s3 unavailable'))

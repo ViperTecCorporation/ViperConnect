@@ -17,7 +17,7 @@ describe('Zapo persistent state migration', () => {
 
   test('selects only known state families including binary and index keys across pages', async () => {
     const state = ['signal:reg:123:pub', 'signal:spk:123:sig', 'signal:meta:123',
-      'signal:sess:123:u:s:1', 'signal:ident:123:u:s:1', 'signal:pk:avail:123',
+      'signal:sess:123:u:s:1', 'signal:ident:123:u:s:1', 'signal:pk:avail:123', 'signal:kyberprekey:123:9', 'signal:kyberlr:123',
       'sk:123:g:u:s:1', 'sk:grp:123:g', 'skd:123:g', 'appstate:key:123:x:data',
       'appstate:key:idx:123', 'appstate:idx:set:123:c', 'appstate:col:123:c:hash',
       'privtoken:123:u:tc_token', 'privtoken:123:u:nct_salt']

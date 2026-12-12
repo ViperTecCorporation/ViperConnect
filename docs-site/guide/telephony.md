@@ -375,6 +375,23 @@ nas linhas autorizadas disponíveis, retorna `line_capacity_exhausted`. A variá
 `VOIP_MAX_CONCURRENT_CALLS` define a capacidade anunciada pelo worker; mantenha
 o valor igual ou acima do configurado nas linhas.
 
+### Respostas de atendimento repetidas no WebRTC
+
+O serviço VoIP processa uma única vez a admissão e a resposta de mídia de cada
+transação INVITE. Respostas `2xx` duplicadas que chegam durante uma confirmação
+assíncrona aguardam a mesma operação e recebem ACK; não reaplicam SDP nem enviam
+BYE ao diálogo vencedor. Retransmissões depois do atendimento também recebem
+somente ACK. Socket, tag From e CSeq devem corresponder à transação.
+
+A regra não bloqueia outros dispositivos do mesmo ramal: cada registro possui
+sua própria transação e o primeiro atendimento válido continua vencendo.
+Rejeição, cancelamento e respostas realmente tardias continuam encerrando apenas
+a perna correspondente, sem ressuscitar chamadas ou remover uma substituição.
+Não há nova permissão, ENV ou rota de API; codecs, NAT/TURN, SIP/UDP e o motor
+dos apps não mudam. Um CDR atendido não comprova áudio: valide DTLS conectado,
+RTP e voz bidirecional. A correção foi preparada no código do serviço VoIP;
+build/teste local não significa nova imagem, deploy ou homologação dos aparelhos.
+
 ### Seleção manual da linha de saída
 
 Em **Telefonia → Roteamento avançado → Grupos de linhas**, selecione as

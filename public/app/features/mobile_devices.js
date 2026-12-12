@@ -1,10 +1,10 @@
-import { ApiError } from '../core/api.js?v=4.0.47-b344edad';
-import { escapeHtml as e } from '../core/html.js?v=4.0.47-b344edad';
-import { renderModal } from '../components/modal.js?v=4.0.47-b344edad';
-import { icon } from '../components/icons.js?v=4.0.47-b344edad';
-import { renderMobileDeviceGrid, mobileGridSession } from './mobile_device_grid.js?v=4.0.47-b344edad';
-import { sessionPhone } from '../domain/session.js?v=4.0.47-b344edad';
-import { renderMobileBackup, transferMobileBackup, downloadMobileBackup, mobileBackupError, manualBackupNeedsStorage, renderSqliteBackupAlternative } from './mobile_backup.js?v=4.0.47-b344edad';
+import { ApiError } from '../core/api.js?v=4.0.48-ac3f82c0';
+import { escapeHtml as e } from '../core/html.js?v=4.0.48-ac3f82c0';
+import { renderModal } from '../components/modal.js?v=4.0.48-ac3f82c0';
+import { icon } from '../components/icons.js?v=4.0.48-ac3f82c0';
+import { renderMobileDeviceGrid, mobileGridSession } from './mobile_device_grid.js?v=4.0.48-ac3f82c0';
+import { sessionPhone } from '../domain/session.js?v=4.0.48-ac3f82c0';
+import { renderMobileBackup, transferMobileBackup, downloadMobileBackup, mobileBackupError, manualBackupNeedsStorage, renderSqliteBackupAlternative } from './mobile_backup.js?v=4.0.48-ac3f82c0';
 const reason = 'O registro SMS exige habilitação; o cadastro não conecta automaticamente a Zapo nem altera sessões vinculadas.';
 const button = (label, action, id = '') => `<button type="button" class="btn btn--ghost" data-action="mobile-${action}" data-id="${e(id)}">${action === 'new' ? icon('devicePlus') : ''}${e(label)}</button>`;
 export class MobileDevicesPanel {

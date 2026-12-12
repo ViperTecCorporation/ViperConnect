@@ -2511,6 +2511,9 @@ body:has([data-modal-backdrop="resource-logs"]) { overflow: hidden; }
 .resource-stale { color: #c58d39 !important; }
 .resource-card__footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: .75rem; color: var(--text-muted); }
 .resource-detail { min-width: 0; display: grid; gap: 18px; }
+.resource-workload { min-width: 0; display: grid; gap: 12px; }
+.resource-workload .table-wrap { max-width: 100%; overflow-x: auto; }
+.resource-workload th, .resource-workload td { padding: 8px; font-size: .8rem; }
 .resource-previous { margin-top: 16px; }
 .resource-previous summary { cursor: pointer; color: var(--text-muted); }
 .resource-previous__list { display: grid; gap: 8px; margin-top: 10px; }

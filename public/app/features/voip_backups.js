@@ -1,6 +1,6 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.47-b344edad';
-import { renderModal } from '../components/modal.js?v=4.0.47-b344edad';
-import { downloadMobileBackup } from './mobile_backup.js?v=4.0.47-b344edad';
+import { escapeHtml as e } from '../core/html.js?v=4.0.48-ac3f82c0';
+import { renderModal } from '../components/modal.js?v=4.0.48-ac3f82c0';
+import { downloadMobileBackup } from './mobile_backup.js?v=4.0.48-ac3f82c0';
 export class VoipBackupPanel {
     constructor(api, render) {
         this.api = api;

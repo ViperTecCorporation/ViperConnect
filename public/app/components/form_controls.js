@@ -1,6 +1,6 @@
-import { escapeHtml } from '../core/html.js?v=4.0.47-b344edad';
-import { t } from '../core/i18n.js?v=4.0.47-b344edad';
-import { icon } from './icons.js?v=4.0.47-b344edad';
+import { escapeHtml } from '../core/html.js?v=4.0.48-ac3f82c0';
+import { t } from '../core/i18n.js?v=4.0.48-ac3f82c0';
+import { icon } from './icons.js?v=4.0.48-ac3f82c0';
 export const renderInfoTooltip = (description) => `
   <button class="info-tooltip" type="button" data-action="toggle-tooltip"
     data-tooltip="${escapeHtml(description)}" aria-label="${escapeHtml(description)}"

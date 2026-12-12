@@ -53,7 +53,7 @@ function redisFixture() {
   return { client: client as Redis, put, values, writes }
 }
 
-function seedNative(f: ReturnType<typeof redisFixture>, mobile = false) {
+function seedNative(f: ReturnType<typeof redisFixture>, mobile = false, pq = false) {
   const h = (domain: string, value: any, expires: number | null = null) => f.put(prefix + domain, 'hash', value, expires)
   const b = (domain: string, value: Buffer, expires: number | null = null) => f.put(prefix + domain, 'string', value, expires)
   const auth = `auth:${phone}`
@@ -61,11 +61,17 @@ function seedNative(f: ReturnType<typeof redisFixture>, mobile = false) {
   for (const field of ['noise_pub_key', 'noise_priv_key', 'identity_pub_key', 'identity_priv_key', 'signed_prekey_pub_key', 'signed_prekey_priv_key', 'signed_prekey_signature', 'adv_secret_key']) b(`${auth}:${field}`, bytes())
   h(`signal:reg:${phone}`, { registration_id: '321' }); b(`signal:reg:${phone}:pub`, bytes(33)); b(`signal:reg:${phone}:priv`, bytes())
   h(`signal:spk:${phone}`, { key_id: '7', uploaded: '1' }); for (const part of ['pub', 'priv', 'sig']) b(`signal:spk:${phone}:${part}`, bytes(part === 'pub' ? 33 : 32))
-  h(`signal:meta:${phone}`, { server_has_prekeys: '1', next_prekey_id: '15', signed_prekey_rotation_ts: '12345' })
+  h(`signal:meta:${phone}`, { server_has_prekeys: '1', next_prekey_id: '15', signed_prekey_rotation_ts: '12345', ...(pq ? { next_kyber_prekey_id: '12', pq_migrated: '1' } : {}) })
   h(`signal:pk:${phone}:8`, { pub: bytes(33), priv: bytes(), uploaded: Buffer.from('1') })
   f.put(`${prefix}signal:pk:ids:${phone}`, 'set', ['8']); f.put(`${prefix}signal:pk:avail:${phone}`, 'zset', [])
   const session = { local: { regId: 321, pubKey: bytes(33) }, remote: { regId: 456, pubKey: bytes(33) }, rootKey: bytes(), sendChain: { ratchetKey: { pubKey: bytes(33), privKey: bytes() }, nextMsgIndex: 2, chainKey: bytes() }, recvChains: [], initialExchangeInfo: null, prevSendChainHighestIndex: 1, aliceBaseKey: null, prevSessions: [] }
   b(`signal:sess:${phone}:${address.user}:${address.server}:1`, Buffer.from(encodeSignalSessionRecord(session)))
+  if (pq) {
+    b(`${auth}:server_static_key`, bytes()); b(`${auth}:server_static_pq_key`, bytes(800))
+    for (const [id, last] of [[0, false], [9, true]] as const) h(`signal:kyberprekey:${phone}:${id}`, { pub: bytes(1568), priv: bytes(3168), sig: bytes(64), lastresort: Buffer.from(last ? '1' : '0') })
+    f.put(`${prefix}signal:kyberlr:${phone}`, 'zset', [['9', 9]])
+    b(`signal:sess:${phone}:${address.user}:lid_pq:1`, Buffer.from(encodeSignalSessionRecord({ ...session, version: 4, initialExchangeInfo: { remoteOneTimeId: null, remoteSignedId: 7, localOneTimePubKey: bytes(33), kyberPreKeyId: 9, kemCiphertext: bytes(1568) } })))
+  }
   b(`signal:ident:${phone}:${address.user}:${address.server}:1`, bytes(33))
   const sender = { groupId: 'group@g.us', sender: address, keyId: 3, iteration: 2, chainKey: bytes(), signingPublicKey: bytes(33), signingPrivateKey: bytes() }
   b(`sk:${phone}:group@g.us:${address.user}:${address.server}:1`, Buffer.from(encodeSenderKeyRecord(sender)))
@@ -121,6 +127,47 @@ test.each([false, true])('migrates all native domains through real official SQLi
     expect(db.get('SELECT retry_count FROM retry_inbound_counters')?.retry_count).toBe(2)
     expect(db.get('SELECT expires_at_ms FROM message_secrets_cache')?.expires_at_ms).toBeLessThanOrEqual(fixture.deadline)
     expect(db.get('PRAGMA quick_check')?.quick_check).toBe('ok')
+  } finally { f.client.disconnect() }
+})
+
+test('PQ migration preserves both session scopes, binary auth, counters and consumable versus last-resort keys', async () => {
+  const f = redisFixture(); seedNative(f, true, true)
+  f.put(`${prefix}signal:kyberprekey:${phone}0:77`, 'hash', { pub: bytes(), priv: bytes(), sig: bytes() })
+  try {
+    await migrateNativeRedisToSqlite(f.client, phone, prefix, getSessionSqlitePath(phone, config))
+    const db = openSessionDatabase(phone, config), native = createSqliteStore({ connection: sqliteSdkConnection(db) }), preKey = native.stores.preKey(phone)
+    const auth = await native.stores.auth(phone).load()
+    expect(auth?.serverStaticPqKey).toEqual(new Uint8Array(bytes(800)))
+    expect(auth?.serverStaticKey).toEqual(new Uint8Array(bytes()))
+    const pqAddress = { ...address, server: 'lid_pq' }
+    const source = createRedisStore({ redis: f.client, keyPrefix: prefix })
+    expect(await native.stores.session(phone).getSession(pqAddress)).toEqual(await source.stores.session(phone).getSession(pqAddress))
+    expect((await native.stores.session(phone).getSession(address))?.version ?? 3).toBe(3)
+    expect((await native.stores.session(phone).getSession(pqAddress))?.version).toBe(4)
+    expect(await preKey.getPqMigrated!()).toBe(true)
+    expect(await preKey.reserveKyberPreKeyIds!(2)).toBe(12)
+    expect(db.get('SELECT next_kyber_prekey_id FROM signal_meta')?.next_kyber_prekey_id).toBe(14)
+    expect((await preKey.getKyberPreKeyById!(0))?.keyPair.privKey).toEqual(new Uint8Array(bytes(3168)))
+    expect((await preKey.consumeKyberPreKeyById!(0))?.lastResort).toBe(false)
+    expect(await preKey.consumeKyberPreKeyById!(0)).toBeNull()
+    expect((await preKey.getLatestKyberLastResortKey!())?.keyId).toBe(9)
+    expect((await preKey.consumeKyberPreKeyById!(9))?.signature).toEqual(new Uint8Array(bytes(64)))
+    expect((await preKey.consumeKyberPreKeyById!(9))?.keyId).toBe(9)
+    expect(await preKey.getKyberPreKeyById!(77)).toBeNull()
+    expect(f.writes).toEqual([])
+    expect(db.get('PRAGMA quick_check')?.quick_check).toBe('ok')
+  } finally { f.client.disconnect() }
+})
+
+test.each(['missing-signature', 'bad-id', 'bad-counter', 'bad-flag'])('PQ migration fails closed for %s without mutating the source', async fault => {
+  const f = redisFixture(); seedNative(f, false, true)
+  if (fault === 'missing-signature') delete f.values.get(`${prefix}signal:kyberprekey:${phone}:9`)!.value.sig
+  if (fault === 'bad-id') f.put(`${prefix}signal:kyberprekey:${phone}:bad`, 'hash', { pub: bytes(), priv: bytes(), sig: bytes() })
+  if (fault === 'bad-counter') f.values.get(`${prefix}signal:meta:${phone}`)!.value.next_kyber_prekey_id = 'NaN'
+  if (fault === 'bad-flag') f.values.get(`${prefix}signal:meta:${phone}`)!.value.pq_migrated = 'invalid'
+  try {
+    await expect(migrateNativeRedisToSqlite(f.client, phone, prefix, getSessionSqlitePath(phone, config))).rejects.toThrow('session_storage_native_record_incomplete')
+    expect(f.writes).toEqual([])
   } finally { f.client.disconnect() }
 })
 

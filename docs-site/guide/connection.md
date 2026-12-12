@@ -2,7 +2,7 @@
 
 ## Versão do SDK Zapo
 
-A dependência `zapo-js` está fixada em **1.12.2**. Além das correções de recibos,
+A dependência `zapo-js` está fixada em **1.13.0**. Além das correções de recibos,
 grupos e MEX/Argo da 1.12.0, reconhece figurinhas com áudio/Lottie, preserva
 citação/expiração em envelopes e não solicita reenvio de `sender_drop`
 (conteúdo restrito ao aparelho principal). Veja o [contrato do webhook](./webhooks#figurinhas-com-áudio).
@@ -15,6 +15,19 @@ SDK não implementa automaticamente novos endpoints de grupo ou catálogo.
 A opção de reconstrução forçada de sessão Signal disponível no SDK não é
 habilitada automaticamente pela aplicação. A manutenção manual por contato está
 descrita em [Recuperar criptografia](./contacts#recuperar-criptografia-de-um-contato).
+
+Os stores Redis/SQLite estão em **1.4.0**. A release acrescenta ACK de stanzas
+`status`, correções de addons em mensagens próprias e otimizações Redis de
+limpeza/TTL, com fallback para servidores sem GETEX/UNLINK. Isso não substitui
+a melhoria RPC nem comprova redução de RAM sob toda carga real.
+
+Signal PQXDH só ativa quando o servidor autoriza pelas flags `pq_keys_upload`
+e `pq_1on1_message_enabled`, com store e runtime ML-KEM compatíveis. **Noise PQ
+continua desligado por padrão**: a aplicação não configura `noisePq`. Não é um
+toggle público do Manager/ENV. Novas chaves persistentes exigem o backup e
+[armazenamento compatíveis](./session-storage#zapo-113-e-chaves-pós-quânticas).
+Atualizar o SDK não substitui o plugin VoIP próprio pelas novidades de vídeo
+do upstream. Fonte: [Zapo 1.13.0](https://github.com/vinikjkkj/zapo/releases/tag/v1.13.0).
 
 ## 1. Escute o Socket.IO antes do registro
 

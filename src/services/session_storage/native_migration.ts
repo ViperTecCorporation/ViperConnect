@@ -199,8 +199,15 @@ export async function projectNativeSnapshotToSqlite(db: SessionDatabase, phone: 
         if (row.expires_at !== null && row.expires_at <= projectionAt) { projected++; if (projected % 100 === 0) await progress?.({ phase: 'native', records: projected }); continue }
         if (relative.startsWith(`signal:meta:${phone}`) && row.type === 'hash') {
           const h = hash(); await to.preKey.setServerHasPreKeys(h.server_has_prekeys === '1'); await to.signal.setSignedPreKeyRotationTs(h.signed_prekey_rotation_ts ? Number(h.signed_prekey_rotation_ts) : null)
-          db.run('UPDATE signal_meta SET next_prekey_id=? WHERE session_id=?', [Number(h.next_prekey_id || 1), phone])
+          const nextKyberId = Number(h.next_kyber_prekey_id ?? 1)
+          if (!Number.isSafeInteger(nextKyberId) || nextKyberId < 0 || nextKyberId >= 16777215 || h.pq_migrated !== undefined && !['0', '1'].includes(h.pq_migrated)) throw new Error('session_storage_native_record_incomplete:prekey_meta')
+          db.run('UPDATE signal_meta SET next_prekey_id=?,next_kyber_prekey_id=?,pq_migrated=? WHERE session_id=?', [Number(h.next_prekey_id || 1), nextKyberId, h.pq_migrated === '1' ? 1 : 0, phone])
         } else if (relative.startsWith(`signal:pk:${phone}:`) && row.type === 'hash') await to.preKey.putPreKey(required(await from.preKey.getPreKeyById(Number(suffix('signal:pk'))), 'prekey'))
+        else if (relative.startsWith(`signal:kyberprekey:${phone}:`) && row.type === 'hash') {
+          const id = suffix('signal:kyberprekey')
+          if (!/^\d+$/.test(id) || !Number.isSafeInteger(Number(id)) || Number(id) >= 16777215) throw new Error('session_storage_native_record_incomplete:kyber_prekey')
+          await to.preKey.putKyberPreKeys([required(await from.preKey.getKyberPreKeyById(Number(id)), 'kyber_prekey')])
+        }
         else if (relative.startsWith(`signal:sess:${phone}:`)) { const a = address(suffix('signal:sess')); await to.session.setSession(a, required(await from.session.getSession(a), 'session')) }
         else if (relative.startsWith(`signal:ident:${phone}:`)) { const a = address(suffix('signal:ident')); await to.identity.setRemoteIdentity(a, required(await from.identity.getRemoteIdentity(a), 'identity')) }
         else if (relative.startsWith(`msg:${phone}:`) && row.type === 'hash') await to.messages.upsert(required(await from.messages.getById(suffix('msg')), 'message'))
@@ -232,7 +239,7 @@ export async function projectNativeSnapshotToSqlite(db: SessionDatabase, phone: 
         } else if (relative.startsWith(`retry:in:${phone}:`) && row.type === 'hash') {
           const rest = suffix('retry:in'), split = rest.indexOf(':'), h = hash(); if (split < 1) throw new Error('session_storage_retry_address_invalid')
           db.run('INSERT OR REPLACE INTO retry_inbound_counters(session_id,message_id,requester_jid,retry_count,expires_at_ms) VALUES(?,?,?,?,?)', [phone, rest.slice(0, split), rest.slice(split + 1), Number(h.retry_count), row.expires_at ?? Number.MAX_SAFE_INTEGER])
-        } else if (!/^(?:auth:|signal:(?:reg:|spk:|pk:(?:ids:|avail:))|msg:|contact_pn:|sk:grp:|appstate:(?:key:idx:|idx:set:)|devlistalt:|panel:|privtoken:|retry:out:)/.test(relative)
+        } else if (!/^(?:auth:|signal:(?:reg:|spk:|kyberlr:|pk:(?:ids:|avail:))|msg:|contact_pn:|sk:grp:|appstate:(?:key:idx:|idx:set:)|devlistalt:|panel:|privtoken:|retry:out:)/.test(relative)
           && !/^(?:appstate:key:|appstate:col:)/.test(relative)) throw new Error(`session_storage_native_domain_unsupported:${relative.split(':')[0]}`)
         projected++; if (projected % 100 === 0) await progress?.({ phase: 'native', records: projected })
       }
