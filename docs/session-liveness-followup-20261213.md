@@ -213,4 +213,15 @@ retirando a prioridade fez o positivo falhar em5001ms. Nenhum timeout ou código
 de produção foi alterado para obter verde. Houve uma única reexecução do job
 falhado no mesmo commit/tag. A correção determinística do harness é commitada
 em `mobile-primary` depois da tag; não altera seus fontes/runtime nem a move.
-O resultado final da aplicação e seu digest ainda serão conferidos.
+A única reexecução (attempt2) também falhou no mesmo assert dos dez turnos,
+sem outro teste falho:519 suítes/5.566 casos aprovados,um caso falho. O build
+da aplicação permaneceu bloqueado; **não existe imagem de aplicação4.0.51
+publicada por esta tarefa**. Não foi criada uma GitHub Release pública e não
+houve nova tentativa às cegas, bypass de teste ou mudança da tag.
+
+A manutenção determinística está no commit `e3ef94f0` do branch; o runtime,
+scripts de build, SDK, VoIP, dependências e frontend permanecem idênticos aos
+da tag. Para incluir o teste corrigido no workflow da publicação é necessária
+uma decisão do operador: autorizar substituir a tag4.0.51 ainda sem imagem da
+aplicação (a imagem documental já existe), ou publicar nova versão4.0.52
+preservando as referências existentes. A publicação aguarda essa direção.
