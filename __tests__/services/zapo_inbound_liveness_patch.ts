@@ -161,13 +161,47 @@ describe('reviewed Zapo inbound liveness patch', () => {
     try {
       for (let index = 0; index < 8; index++) h.comms.scheduleDecodedFrame(status(index))
       await flush()
+      expect(h.blocked).toHaveBeenCalledTimes(8)
       const plain = iq('synthetic-ping'), compressed = deflateSync(plain.subarray(1))
       const frame = Uint8Array.from([0x02, ...compressed])
       h.comms.scheduleDecodedFrame(frame)
-      for (let pass = 0; pass < 10 && h.orchestrator.hasPending(); pass++) await new Promise(done => setImmediate(done))
-      expect(h.orchestrator.hasPending()).toBe(false)
+      // Inflation runs in libuv's shared worker pool. Ten event-loop turns are
+      // not an I/O completion barrier, especially while that pool is busy.
+      // Keep the query's original 5s deadline and require its real resolution
+      // while all eight business decrypts are still held by the test gate.
       await expect(pending).resolves.toMatchObject({ tag: 'iq', attrs: { type: 'result' } })
+      expect(h.orchestrator.hasPending()).toBe(false)
       expect(h.comms.frameHandlerQueue.inFlight()).toBe(8)
+    } finally { await h.cleanup() }
+  })
+
+  test('without priority resolution a compressed IQ stays behind the blocked business pool', async () => {
+    const h = harness(), pending = h.query(), classified = deferred()
+    const priority = h.comms.viperPriorityFrameHandler
+    // Leave the actual bounded inflater/decoder intact. Only disable the
+    // correlated-response capability to prove the saturated pool is a real
+    // control: this response cannot resolve until business work is released.
+    h.transport.viperResolvePendingIq = () => false
+    let answered = false
+    void pending.then(() => { answered = true }, () => undefined)
+    try {
+      for (let index = 0; index < 8; index++) h.comms.scheduleDecodedFrame(status(index))
+      await flush()
+      expect(h.blocked).toHaveBeenCalledTimes(8)
+      const plain = iq('synthetic-ping'), compressed = deflateSync(plain.subarray(1))
+      const frame = Uint8Array.from([0x02, ...compressed])
+      h.comms.viperPriorityFrameHandler = async (...args: any[]) => {
+        try { return await priority(...args) } finally { if (args[0] === frame) classified.resolve() }
+      }
+      h.comms.scheduleDecodedFrame(frame)
+      await classified.promise
+      await flush()
+      expect(answered).toBe(false)
+      expect(h.orchestrator.hasPending()).toBe(true)
+      expect(h.comms.frameHandlerQueue.inFlight()).toBe(8)
+      expect(h.comms.frameHandlerQueue.pending()).toBe(1)
+      h.gate.resolve()
+      await expect(pending).resolves.toMatchObject({ tag: 'iq', attrs: { type: 'result' } })
     } finally { await h.cleanup() }
   })
 

@@ -188,3 +188,29 @@ como imagem publicada.
 CI Linux confirmou 520 suítes/5.567 testes aprovados,42 opcionais preservados.
 Contagens por plataforma/comando são registradas separadamente, sem assumir
 que listas condicionais sejam idênticas ou somar casos repetidos.
+
+### Publicação e manutenção do teste assíncrono
+
+Tag imutável `v4.0.51`, fonte `8232eeb6`, enviada após a validação acima.
+Workflows: aplicação
+<https://github.com/ViperTecCorporation/ViperConnect/actions/runs/49069447829>
+e documentação
+<https://github.com/ViperTecCorporation/ViperConnect/actions/runs/49069447795>.
+A documentação concluiu com sucesso e publicou o digest
+`sha256:07451b935a0efa09290bcc7033e7cd7764316782670d70981f8d9cb5b32f770a`.
+
+A primeira tentativa da aplicação bloqueou o build por um único teste de IQ
+comprimido: aguardava somente dez `setImmediate` antes de exigir resposta.
+Entre a validação verde e a tag houve apenas mudanças documentais, não runtime.
+Reprodução Linux,768MiB/1CPU/sem rede, ocupando o pool libuv com quatro
+`pbkdf2` finitos: o teste original falhou em23ms antes da inflação assíncrona
+terminar. Isso não demonstrou perda de prioridade no runtime.
+
+A manutenção do teste aguarda a promessa da query mantendo seu deadline
+original5000ms e os oito decrypts de negócio bloqueados. Sob a mesma carga,
+positivo249ms e negativo198ms passaram; suíte23/23. Mutante somente em memória
+retirando a prioridade fez o positivo falhar em5001ms. Nenhum timeout ou código
+de produção foi alterado para obter verde. Houve uma única reexecução do job
+falhado no mesmo commit/tag. A correção determinística do harness é commitada
+em `mobile-primary` depois da tag; não altera seus fontes/runtime nem a move.
+O resultado final da aplicação e seu digest ainda serão conferidos.
