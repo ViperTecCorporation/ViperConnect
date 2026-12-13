@@ -86,22 +86,22 @@ import { publishOwnedSqliteConnectionState } from './session_storage/connection_
 import { getRedis, clearConnectCount } from './redis'
 import { withZapoWebClientProfile, zapoWebClientDeviceOptions, zapoWebClientProfileLabel } from './zapo/zapo_web_client_profile'
 import { resolveZapoConnectionPolicy } from './zapo/zapo_connection_policy'
-import { guardZapoSdkConnect, ZapoSdkRecovery, type ZapoConnectRunner } from './zapo/zapo_sdk_recovery'
+import { guardZapoSdkConnect, ZapoSdkRecovery, type ZapoConnectRunner, type ZapoSdkRecoveryFence } from './zapo/zapo_sdk_recovery'
 
 type VoipCoordinator = ReturnType<ReturnType<typeof voipPlugin>['setup']>
 type ZapoClient = WaClientType & {
   voip: VoipCoordinator
   on(event: 'voip_call_incoming', listener: (call: CallInfo) => void): ZapoClient
 }
-type ClientFactory = (options: ConstructorParameters<typeof ZapoWaClient>[0], runConnect: ZapoConnectRunner) => ZapoClient
+type ClientFactory = (options: ConstructorParameters<typeof ZapoWaClient>[0], runConnect: ZapoConnectRunner, fence: ZapoSdkRecoveryFence) => ZapoClient
 type LeaseFactory = (phone: string) => RedisLease
 
-const defaultClientFactory: ClientFactory = (options, runConnect) =>
+const defaultClientFactory: ClientFactory = (options, runConnect, fence) =>
   guardZapoSdkConnect(new ZapoWaClient(options, observeStorageDrain(companionDiagnosticLogger(
     transportDiagnosticLogger(new PinoLogger(logger.child({ scope: 'zapo' }), 'error'), options.sessionId || ''),
     !!options.companionHost && process.env.MOBILE_PRIMARY_DIAGNOSTICS === 'true',
     options.sessionId || '',
-  ), options.sessionId || '')) as ZapoClient, runConnect)
+  ), options.sessionId || '')) as ZapoClient, runConnect, fence)
 const mediaMessageKeys = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage', 'ptvMessage'] as const
 const ZAPO_HISTORY_DEDUP_MAX_IDS = 100_000
 const ZAPO_HISTORY_DEDUP_TTL_MS = 30 * 24 * 60 * 60 * 1_000
@@ -1178,6 +1178,9 @@ export class ClientZapo implements Client {
       if (current.useRedis && (!this.lease || !await this.lease.renew())) throw new SendError(409, 'session_storage_lease_lost')
       assertCurrent()
       return withZapoWebClientProfile(current.zapoWebClientProfile, connect)
+    }, {
+      isCurrent: () => this.socket === client && this.connectionGeneration === generation && !this.intentionalDisconnect && this.acceptingEvents,
+      capture: () => recovery.fence(),
     }))
     try { await checkPreparation() }
     catch (error) { await Promise.resolve(client.disconnect()).catch(() => undefined); throw error }

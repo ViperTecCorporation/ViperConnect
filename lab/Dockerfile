@@ -15,7 +15,7 @@ WORKDIR /app
 RUN corepack enable
 COPY package.json yarn.lock ./
 COPY vendor ./vendor
-COPY scripts/patch-zapo-payment-info.cjs ./scripts/
+COPY scripts/patch-zapo-payment-info.cjs scripts/patch-zapo-transport.cjs scripts/patch-zapo-inbound-liveness.cjs ./scripts/
 RUN yarn install --frozen-lockfile --non-interactive
 COPY tsconfig*.json ./
 COPY src ./src

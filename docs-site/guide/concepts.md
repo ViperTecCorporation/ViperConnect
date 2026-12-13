@@ -48,6 +48,19 @@ atrasada de reabrir o socket. Se não voltar, descarta o cliente pelo fluxo
 normal e espera ao menos 60s antes da próxima tentativa. O fetch SDK pendente
 pode terminar, mas não ganha autorização para conectar um cliente descartado.
 
+No ajuste em DEV após a retirada da 4.0.49, eventos 405 repetidos compartilham
+uma busca por cliente. Antes de aplicar a revisão retornada, o adapter exige
+o mesmo cliente/geração e o mesmo episódio de recuperação ainda vigente; uma
+resposta atrasada não muda a revisão de um cliente cancelado nem usa a permissão
+de um episódio posterior. Esse guard por instância valida os hooks auditados
+da Zapo e falha com `zapo_sdk_recovery_unsupported_runtime` se forem removidos,
+sem alterar o protótipo global ou desligar a recuperação oficial.
+
+Chamadas concorrentes de bind/envio para uma sessão compartilham também sua
+inicialização pendente: o cache não libera um cliente antes de `connect()`
+terminar. Sessões diferentes mantêm inicialização, versão e perfil isolados.
+São correções testadas em DEV, não homologação de dez contas reais em produção.
+
 Salvar a versão no Manager usa o fluxo de recarga existente e pode reconectar
 a sessão/interromper chamadas; sucesso HTTP não confirma Online. Só Web aceita
 override (3–5 partes numéricas, até 54 caracteres); inválido é rejeitado, sem
@@ -57,6 +70,25 @@ Web nem recuperação Android automática sobre credenciais iOS. Esse erro não
 autoriza apagar credenciais, SQLite ou refazer QR.
 
 ### Isolamento e diagnóstico do transporte
+
+A 4.0.50 acrescenta uma etapa limitada de classificação antes da fila de
+handlers. Respostas IQ `result/error` que correspondem a uma consulta pendente
+da conexão atual não aguardam atrás de tarefas de chaves PQ/status que dependem
+dessas mesmas respostas. As demais stanzas seguem pelo pipeline normal, com
+ACKs e criptografia preservados; não aumenta os oito slots de negócio nem
+desliga PQ. Geração e sessão Noise são conferidas antes e depois do decode.
+O classificador executa uma tarefa por vez; as duas filas compartilham 4096
+créditos de espera. O probe aceita até 256 KiB de entrada e 2 MiB após inflate;
+o cache limita a 8 MiB os bytes de stanzas retidos, não o RSS/heap total.
+Frames maiores, `inflateFrame` customizado ou filtros de stanza registrados
+mantêm o caminho original; a garantia de passagem prioritária não cobre esses
+casos. O cache cheio não bloqueia probes de IQ, apenas pode exigir novo decode
+normal de uma mensagem. Close limpa pendências sem zerar tarefas já ativas.
+
+Uma conta pode habilitar Signal PQ pelas flags WhatsApp, independentemente
+de Noise PQ. A conta real do canário tinha PQ desligado; o caminho ligado foi
+exercitado apenas com servidor sintético. Liveness corrigida não significa
+garantia nova de drain PQ em migração/backup ou homologação de todas as contas.
 
 Na 4.0.49, o worker isola tarefas de recebimento pela
 conexão Noise que as originou. Trabalho ainda enfileirado/decodificado de uma
@@ -82,9 +114,9 @@ URL, erro bruto, token ou chave. O limite é um registro por evento/sessão a ca
 
 Esse ajuste não comprova o gatilho inicial da instabilidade relatada na 4.0.48.
 RPC e SDK mudaram juntos; laboratório RPC e testes de reconexão não equivalem
-à homologação de contas reais. Exige a imagem 4.0.49 publicada e um canário
-autorizado; a release/tag Git e a imagem de aplicação 4.0.48 foram retiradas,
-sem reescrever o histórico de commits.
+à homologação de contas reais. As versões 4.0.48 e 4.0.49 foram retiradas;
+não instale a 49 como correção homologada. A sucessora exige um canário
+autorizado antes da promoção. O histórico de commits foi preservado.
 
 ## 2. O token autentica a instalação
 

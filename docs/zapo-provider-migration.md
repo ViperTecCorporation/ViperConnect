@@ -16,6 +16,16 @@ tentativa, não persistido. Mobile Primary preserva a política anterior e
 `deviceInfo.appVersion`, sem override Web/Android automático. Detalhes PT/EN no guia
 [Como a API funciona](../docs-site/guide/concepts.md#versão-whatsapp-e-reconexão).
 
+Após a retirada da 4.0.49, o guard por instância deduplica também o fetch de
+versão do SDK e impede que o resultado altere o override de um cliente/episódio
+cancelado ou substituído. O hook interno `runClientTooOldRecover` e os setters
+públicos de auth são auditados nos SDKs 1.12.2/1.13.0; ausência de capability
+falha explicitamente com `zapo_sdk_recovery_unsupported_runtime`. Não instala
+um patch de protótipo global. A fábrica consulta a inicialização pendente antes
+do cache, evitando retornar um cliente cujo primeiro `connect()` não terminou.
+Correções apenas em DEV; comparação, provas e limites em
+[incidente 47–49](incident-4.0.47-4.0.49-comparison-20261212.md).
+
 A manutenção manual de criptografia é independente do watchdog: o endpoint
 `POST /{phone}/contacts/recover-crypto` exige `user_id` LID conhecido e
 `confirm=true`. Executa `message.syncSignalSession(lid, { force: true })` do
@@ -38,6 +48,21 @@ Contrato e limites: [Contatos](../docs-site/guide/contacts.md#recuperar-criptogr
 - Exige nova imagem/atualizacao do worker; reinicio da imagem antiga nao aplica.
 
 ### Correção de tarefas de conexões descartadas (após 4.0.48)
+
+Na 4.0.50, `patch-zapo-inbound-liveness.cjs` é executado depois do patch de
+geração e exige o marcador `VIPER_ZAPO_INBOUND_LIVENESS_V2` nos seis artefatos
+CJS/ESM de WaComms, WaNodeTransport e WaClientFactory. O V1 intermediário nunca
+foi publicado e tem migração local auditada/idempotente para V2. Instalação nova
+também é validada sobre o pacote 1.13.0 pristino; outra versão/fonte falha.
+
+O novo estágio classifica/responde somente IQ result/error correlacionado, sem
+reter um dos oito slots de negócio. Isso resolve a saturação reproduzida por
+notificações PQ e leituras lentas de status. Mantém manutenção aguardada,
+ACKs/criptografia, filtros de stanza e fences Noise/geração. Filas compartilham
+4096 créditos; há um classificador ativo. Probe 256 KiB/saída 2 MiB, cache de
+bytes de stanza 8 MiB. Frames fora desse envelope, inflater customizado ou
+filtros ativos seguem o caminho original, sem garantia nova de prioridade.
+Esse ajuste não é garantia nova de drain de manutenção PQ em migração/backup.
 
 `scripts/patch-zapo-transport.cjs` isola a fila de handlers e o caminho de recibos
 pela sessão Noise/geração de origem na Zapo 1.13.0. O `postinstall` valida ambas

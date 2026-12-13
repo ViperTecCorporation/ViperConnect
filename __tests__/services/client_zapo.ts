@@ -277,7 +277,7 @@ describe('ClientZapo', () => {
   test.each(['default', 'wa_personal', 'wa_business'] as const)('ViperConnect owns the version and reconnect for profile %s', async profile => {
     config.zapoWebClientProfile = profile
     await service.connect(1)
-    expect((service as any).clientFactory).toHaveBeenCalledWith(expect.objectContaining(VIPERCONNECT_ZAPO_CONNECTION_POLICY), expect.any(Function))
+    expect((service as any).clientFactory).toHaveBeenCalledWith(expect.objectContaining(VIPERCONNECT_ZAPO_CONNECTION_POLICY), expect.any(Function), expect.objectContaining({ isCurrent: expect.any(Function), capture: expect.any(Function) }))
   })
 
   test('the explicit Web policy preserves the stored mobile version', async () => {
@@ -305,7 +305,7 @@ describe('ClientZapo', () => {
   test('a session Web override reaches the actual client factory', async () => {
     config.zapoWebVersion = '2.3000.1234567890'
     await service.connect(1)
-    expect((service as any).clientFactory).toHaveBeenCalledWith(expect.objectContaining({ version: config.zapoWebVersion, recoverFromClientTooOld: true }), expect.any(Function))
+    expect((service as any).clientFactory).toHaveBeenCalledWith(expect.objectContaining({ version: config.zapoWebVersion, recoverFromClientTooOld: true }), expect.any(Function), expect.any(Object))
   })
 
   test('a version change during client construction cancels the obsolete preparation', async () => {
@@ -395,12 +395,12 @@ describe('ClientZapo', () => {
     const sdkStore = createStore()
     const sdkLogger = { trace: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: () => sdkLogger }
     let runtime!: RuntimeWaClient, network!: jest.SpyInstance
-    ;(service as any).clientFactory.mockImplementation((options: any, run: any) => {
+    ;(service as any).clientFactory.mockImplementation((options: any, run: any, fence: any) => {
       runtime = new RuntimeWaClient({ ...options, store: sdkStore, plugins: [] }, sdkLogger)
       ;(runtime as any).deps.authClient.credentials = { meJid: `${phone}@s.whatsapp.net` }
       network = jest.spyOn((runtime as any).deps.connectionManager, 'connect').mockImplementation(async () => undefined)
       jest.spyOn(runtime.group, 'queryAllGroups').mockResolvedValue([])
-      return guardZapoSdkConnect(runtime, run)
+      return guardZapoSdkConnect(runtime, run, fence)
     })
     const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, text: async () => '{"client_revision":1054999999}' } as Response)
     try {
@@ -605,7 +605,7 @@ describe('ClientZapo', () => {
         generateWaveform: true,
         normalizeVoiceNote: true,
       }),
-    }), expect.any(Function))
+    }), expect.any(Function), expect.any(Object))
     expect(Object.keys(handlers)).toEqual(expect.arrayContaining([
       'auth_qr',
       'connection',
@@ -646,7 +646,7 @@ describe('ClientZapo', () => {
 
     expect((service as any).clientFactory).toHaveBeenCalledWith(expect.objectContaining({
       history: { enabled: true, requireFullSync: false },
-    }), expect.any(Function))
+    }), expect.any(Function), expect.any(Object))
     expect(client.connect).toHaveBeenCalledTimes(1)
   })
 

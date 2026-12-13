@@ -4,7 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and follows SemVer when applicable.
 
-## [4.0.49] - 2026-12-12
+## [4.0.50] - 2026-12-12
+
+- Make concurrent Zapo bind/send requests share pending initialization before reading the cached client; retain lifecycle/registration fences and propagate initial failures to every waiter.
+- Coalesce repeated SDK 405 recovery lookups per instance and fence fetched version setters to the current client and recovery episode. Preserve official Web recovery, per-session/worker/SDK precedence and mobile app versions; reject unsupported recovery hooks explicitly.
+- Add ten-session SDK/SQLite/Noise/Signal synthetic connection and messaging checks, Web wire-version/profile isolation and a scoped DEV-only connection canary. These checks do not establish the production flapping cause or authorize release/deployment.
+- Fix reproducible IQ starvation when eight SDK 1.13 PQ replenishment notifications or slow status decrypts occupy the inbound handler pool. Correlated IQ result/error responses use a bounded decode/control stage while business handlers, cryptography, ACKs and ownership/generation fences remain intact. Publishing is conditional on the validation report and does not deploy production.
+
+## [4.0.49] - withdrawn 2026-12-12
+
+- Withdrawn after the operator reported continued session flapping, slow connections and blocked sends. The operator returned production to 4.0.47. Git tag and application/documentation GHCR versions (including their aliases) were removed on request; commit history and 4.0.47 were preserved. Do not reinstall 4.0.49 from caches. See `docs/incident-4.0.47-4.0.49-comparison-20261212.md`; the initial cause is not yet isolated.
 
 - Replace withdrawn 4.0.48 with a unified image retaining Zapo 1.13.0, Redis/SQLite stores 1.4.0 and immutable VoIP 0.1.76 (`f7b12960dc3dd4b745caf0fe81296aebdfa13679`). Keep its bounded RPC, media ACK, migration/backup and telephony fixes.
 - Fence inbound handlers, decoded frames and receipts to their originating Noise generation; settle queued stale work without replacing the bounded queue or replaying outbound messages. Preserve keepalive, queries and new outbound messages.

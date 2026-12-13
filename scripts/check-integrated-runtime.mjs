@@ -25,10 +25,18 @@ for (const file of [
 }
 const policy = read('dist/src/services/zapo/zapo_connection_policy.js')
 if (!policy.includes('WA_VERSION') || !policy.includes('recoverFromClientTooOld: true')) throw new Error('integrated_zapo_policy_missing')
+if (!read('dist/src/services/zapo/zapo_sdk_recovery.js').includes('zapo_sdk_recovery_unsupported_runtime')) {
+  throw new Error('integrated_zapo_sdk_recovery_fence_missing')
+}
 for (const format of ['', 'esm/']) {
   for (const component of ['WaComms.js', 'node/WaNodeTransport.js']) {
     if (!read(`node_modules/zapo-js/dist/${format}transport/${component}`).includes('VIPER_ZAPO_TRANSPORT_GENERATION_V1')) {
       throw new Error('integrated_zapo_transport_generation_missing')
+    }
+  }
+  for (const component of ['transport/WaComms.js', 'transport/node/WaNodeTransport.js', 'client/WaClientFactory.js']) {
+    if (!read(`node_modules/zapo-js/dist/${format}${component}`).includes('VIPER_ZAPO_INBOUND_LIVENESS_V2')) {
+      throw new Error('integrated_zapo_inbound_liveness_missing')
     }
   }
 }

@@ -1,4 +1,4 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.49-ac3f82c0';
+import { escapeHtml as e } from '../core/html.js?v=4.0.50-ac3f82c0';
 const endpointError = 'Cole a URL completa do webhook gerada pelo ViperChat, com a conta e o serviço. Use HTTPS, sem credenciais, parâmetros ou fragmento.';
 export const parseVoipWebhookUrl = (value) => {
     try {

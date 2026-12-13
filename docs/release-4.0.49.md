@@ -1,5 +1,13 @@
 # ViperConnect 4.0.49 — isolamento Noise e recuperação de sessões
 
+> **RETIRADA em 12/12/2026. Não instalar.** O operador confirmou quedas,
+> conexão demorada e falha de envio também nesta versão e voltou à 4.0.47.
+> Foram removidos a tag Git e os manifestos GHCR de aplicação/documentação,
+> incluindo seus aliases. Não havia uma release GitHub 4.0.49 criada.
+> Commits e 4.0.47 foram preservados. A VPS não foi alterada pelo agente.
+> O texto abaixo registra o conteúdo histórico, não uma recomendação de uso.
+> [Comparação da regressão](incident-4.0.47-4.0.49-comparison-20261212.md).
+
 Imagem unificada: `ghcr.io/viperteccorporation/viperconnect:4.0.49`.
 Documentação: `ghcr.io/viperteccorporation/viperconnect-docs:4.0.49`.
 VoIP incorporado **0.1.76**, revisão imutável

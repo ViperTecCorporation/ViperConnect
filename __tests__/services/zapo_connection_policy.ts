@@ -32,6 +32,19 @@ describe('SDK-derived Zapo connection policy with ViperConnect overrides', () =>
     expect(resolveZapoConnectionPolicy(true, 'invalid', [])).toEqual({ recoverFromClientTooOld: false })
   })
 
+  test('ten interleaved sessions keep their own version override without changing the worker or SDK default', async () => {
+    const baseline = VIPERCONNECT_ZAPO_CONNECTION_POLICY.version
+    const versions = Array.from({ length: 10 }, (_value, index) => `2.3000.${1000000000 + index}`)
+    const resolved = await Promise.all(versions.map(async (version, index) => {
+      for (let turn = 0; turn < 10 - index; turn++) await Promise.resolve()
+      return resolveZapoConnectionPolicy(false, version, '2.3000.2000000000').version
+    }))
+    expect(resolved).toEqual(versions)
+    expect(VIPERCONNECT_ZAPO_CONNECTION_POLICY.version).toBe(baseline)
+    expect(resolveZapoConnectionPolicy(false, '', '').version).toBe(WA_VERSION)
+    expect(resolveZapoConnectionPolicy(false, '', '2.3000.2000000000').version).toBe('2.3000.2000000000')
+  })
+
   test('derives the default Web version from the installed SDK and enables recovery', () => {
     expect(WA_VERSION).toMatch(/^\d+(?:\.\d+){2,4}$/)
     expect(VIPERCONNECT_ZAPO_CONNECTION_POLICY).toEqual({ version: WA_VERSION, recoverFromClientTooOld: true })

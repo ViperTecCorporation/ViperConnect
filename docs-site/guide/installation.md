@@ -1,5 +1,12 @@
 # Instalação
 
+> **Atualização de segurança operacional (12/12/2026):** as versões 4.0.48 e
+> 4.0.49 foram retiradas após instabilidade de sessões. A 4.0.49 também apresentou
+> falha de envio. O operador retornou à imagem 4.0.47. Não use 4.0.48/4.0.49 de
+> caches ou digests antigos; os aliases das imagens 4.0.49 foram removidos.
+> A descrição técnica dessa versão abaixo é histórica, não homologação.
+> Uma próxima imagem exige isolar a regressão e validar conexão/envio reais.
+
 Escolha o formato de implantação da Uno. A telefonia pode acompanhar a imagem
 única no Docker ou usar seu pacote nativo versionado separadamente. Os dois
 modos mantêm o mesmo contrato entre Uno e serviço VoIP.
@@ -86,22 +93,23 @@ vazios; atualizar a dependência não apaga overrides existentes. Com recuperaç
 ativa, a versão manual é inicial, não um pin absoluto. Veja
 [versão e reconexão](/guide/concepts#versão-whatsapp-e-reconexão).
 
-## Versão 4.0.49 — imagem unificada
+## Versão 4.0.50 — imagem unificada
 
 O checkout de release integra **Zapo 1.13.0**, stores Redis/SQLite **1.4.0**,
 plugin próprio **1.0.0-viper.7** e **VoIP 0.1.76** na revisão imutável
 `f7b12960dc3dd4b745caf0fe81296aebdfa13679`. As imagens de aplicação e documentação
-usam a tag `4.0.49`; disponibilidade depende do workflow concluído e do manifesto.
+usam a tag `4.0.50`; disponibilidade depende do workflow concluído e do manifesto.
 Inclui RPC reutilizável/limitado, migração e backups PQ, confirmação de mídia
 por stream e atendimento WebRTC idempotente. Não publica ViperChat ou apps.
 Backup anterior e homologação real continuam necessários; após uso de PQ,
 downgrade de imagem não garante rollback. A publicação não atualiza a VPS.
 
-A 4.0.48 foi retirada por instabilidade de sessões, com release/tag Git e imagem
-de aplicação removidas a pedido do operador. A 4.0.49 inclui isolamento da geração
-Noise, descarte limitado de tarefas antigas, recuperação durante oscilações e
-diagnósticos de transporte. A causa inicial da instabilidade não foi isolada:
-homologue a candidata com uma sessão antes de ampliar o uso. Mais detalhes em
+As versões 4.0.48/4.0.49 foram retiradas. A 4.0.50 acrescenta a correção do bloqueio
+de respostas IQ atrás de manutenção PQ/status, preservando os limites e a origem
+Noise, além da deduplicação de recuperação 405 e inicialização concorrente.
+O bloqueio foi reproduzido em DEV; isso não prova todos os episódios anteriores.
+Homologue uma sessão antes de ampliar o uso e retire hostpaths de código antigo
+que ocultem os componentes da imagem. Mais detalhes em
 [isolamento e diagnóstico](/guide/concepts#isolamento-e-diagnóstico-do-transporte).
 
 ## Versão 4.0.46

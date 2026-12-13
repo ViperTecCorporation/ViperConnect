@@ -15,6 +15,13 @@ const LEGACY_BAILEYS_CLIENT_MODULE = '../client_baileys.js'
 export const getClientProvider: getClient = async (args) => {
   const config = await readSessionLifecycleConfig(args.phone, args.getConfig)
   assertSessionConfigRegistered(config)
+  // The instance is cached before connect() settles. A concurrent bind/send
+  // must join that initialization, not receive the cached but unusable client.
+  // Fresh lifecycle/registration fences above still take precedence.
+  if (resolveSessionProvider(config.provider) === 'zapo') {
+    const pending = pendingZapoClients.get(args.phone)
+    if (pending) return pending
+  }
   const existing = clients.get(args.phone)
   if (existing) return existing
   if (resolveSessionProvider(config.provider) !== 'zapo') {
@@ -27,8 +34,6 @@ export const getClientProvider: getClient = async (args) => {
 
   if (!config.autoConnect || config.mobilePrimaryDeleting) throw new SendError(409, 'session_storage_session_suspended')
 
-  const pending = pendingZapoClients.get(args.phone)
-  if (pending) return pending
   const creation = (async () => {
     const client = new ClientZapo(
       args.phone,

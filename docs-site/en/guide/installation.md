@@ -1,5 +1,12 @@
 # Installation
 
+> **Operational safety notice (2026-12-12):** versions 4.0.48 and 4.0.49 were
+> withdrawn after session instability. Version 4.0.49 also blocked sends.
+> The operator returned to image 4.0.47. Do not install 4.0.48/4.0.49 from
+> caches or old digests; aliases attached to the 4.0.49 images were removed.
+> Technical descriptions below are historical, not production approval.
+> A successor needs an isolated regression and real connection/send validation.
+
 Choose the deployment path that matches how you operate the platform.
 
 | Scenario | Recommendation | Why |
@@ -62,22 +69,23 @@ ENV blank; upgrading the dependency does not erase existing overrides. With
 recovery enabled, a manual version is initial, not an absolute pin. See
 [version and reconnection](/en/guide/concepts#whatsapp-version-and-reconnection).
 
-## Version 4.0.49 — unified image
+## Version 4.0.50 — unified image
 
 The release checkout integrates **Zapo 1.13.0**, Redis/SQLite stores **1.4.0**,
 custom plugin **1.0.0-viper.7** and **VoIP 0.1.76** pinned to
 `f7b12960dc3dd4b745caf0fe81296aebdfa13679`. Application/documentation images use
-tag `4.0.49`; availability requires successful workflows and manifest checks.
+tag `4.0.50`; availability requires successful workflows and manifest checks.
 Includes bounded shared RPC, PQ migration/backups, streaming media confirmation
 and idempotent WebRTC acceptance. No ViperChat or native app is published.
 Keep a prior backup and validate real traffic; image downgrade alone does not
 guarantee rollback after PQ use. Publishing does not update production.
 
-Version 4.0.48 was withdrawn after unstable sessions; its GitHub release/tag and
-application image were removed at the operator's request. Version 4.0.49 adds
-Noise-generation isolation, bounded stale-task disposal, flapping recovery and
-transport diagnostics. The initial instability trigger remains unconfirmed:
-validate a single-session canary before wider adoption. See
+Versions 4.0.48/4.0.49 were withdrawn. Version 4.0.50 additionally fixes IQ replies
+blocked behind PQ maintenance/status work, preserving limits and Noise origins,
+and coalesces 405 recovery and concurrent client initialization. The stall was
+reproduced in DEV; it does not establish every earlier production incident.
+Validate a single-session canary before wider adoption and remove old code
+hostpaths that would hide the packaged components. See
 [transport isolation and diagnostics](/en/guide/concepts#transport-isolation-and-diagnostics).
 
 ## Version 4.0.46

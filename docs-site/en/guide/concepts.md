@@ -47,6 +47,19 @@ socket. If recovery does not complete, normal cleanup discards the client and
 waits at least 60s before retrying. An outstanding SDK fetch may finish, but
 cannot authorize connecting a discarded client.
 
+The DEV fix after withdrawing 4.0.49 coalesces repeated 405 events into one
+lookup per client. Before applying the returned revision, the adapter requires
+the same current client/generation and the same active recovery episode. A late
+result cannot change a cancelled client's revision or borrow permission from
+a later episode. This per-instance guard validates audited SDK hooks and fails
+with `zapo_sdk_recovery_unsupported_runtime` if they disappear, without changing
+the global prototype or disabling official recovery.
+
+Concurrent bind/send requests for one session also share pending initialization:
+the cache does not release a client before `connect()` settles. Different sessions
+keep independent initialization, versions and profiles. These are DEV-tested
+fixes, not production validation with ten real accounts.
+
 Saving the Manager version uses the existing reload flow and may reconnect the
 session/interrupt calls; HTTP success does not confirm Online. Only Web accepts
 overrides (3–5 numeric parts, at most 54 characters); invalid values are rejected
@@ -56,6 +69,24 @@ without Web ENV or automatic Android versions on iOS credentials. This error
 does not justify deleting credentials, SQLite or pairing again.
 
 ### Transport isolation and diagnostics
+
+Version 4.0.50 adds a bounded classification stage before business handlers.
+IQ `result/error` replies matching a pending query on the current connection
+do not wait behind PQ key maintenance/status work that needs those replies.
+Other stanzas retain the normal pipeline, ACKs and cryptography; the eight
+business slots are not increased and PQ is not disabled. Noise session and
+generation are checked before and after decoding. The classifier runs one task
+at a time; both queues share 4096 waiting credits. Probe input is limited to
+256 KiB and inflated output to 2 MiB; the cache bounds retained stanza bytes
+to 8 MiB, not total RSS/heap. Larger frames, custom `inflateFrame` or registered
+stanza filters retain their original path, outside the priority guarantee.
+A full cache does not stop IQ probes; a normal message may be decoded again.
+Close clears queued tasks without resetting already-active counters.
+
+WhatsApp account flags can enable Signal PQ independently of Noise PQ. The
+real canary had PQ off; the enabled path was exercised only with a synthetic
+server. Fixed liveness does not establish a new PQ drain guarantee during
+migration/backups or validate all real accounts.
 
 Version 4.0.49 fences inbound work to its originating Noise connection.
 Queued or decoded work from a discarded connection cannot run on its replacement;
@@ -81,9 +112,9 @@ of suppressed repetitions; global trace is not enabled.
 
 This does not establish the initial trigger of the reported 4.0.48 instability.
 RPC and SDK changed together; RPC benchmarks and reconnection tests do not replace
-real-account validation. The published 4.0.49 image and an authorized canary are
-required. The 4.0.48 GitHub release/tag and application image were withdrawn
-without rewriting commit history.
+real-account validation. Versions 4.0.48 and 4.0.49 were withdrawn; do not install
+4.0.49 as a validated fix. Its successor requires an authorized canary before
+promotion. Commit history was preserved.
 
 ## 2. The token authenticates the installation
 
