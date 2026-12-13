@@ -23,7 +23,10 @@ export const getClientProvider: getClient = async (args) => {
     if (pending) return pending
   }
   const existing = clients.get(args.phone)
-  if (existing) return existing
+  if (existing) {
+    if (resolveSessionProvider(config.provider) === 'zapo') (existing as ClientZapo).assertStartupRecoveryReady?.()
+    return existing
+  }
   if (resolveSessionProvider(config.provider) !== 'zapo') {
     if (!isProviderRuntimeEnabled(config.provider)) {
       throw new SendError(409, 'baileys_provider_disabled_deregister_required')
@@ -45,6 +48,9 @@ export const getClientProvider: getClient = async (args) => {
     try {
       if (config.autoConnect && !config.mobilePrimaryDeleting) await client.connect(1)
     } catch (error) {
+      // A known transient failure already has a managed backoff. Destroying
+      // this client here used to cancel that timer and strand auto-connect.
+      if (client.retainStartupRecovery?.(error)) throw error
       if (isZapoOwnershipConflict(error)) throw error
       await client.disconnect().catch(() => undefined)
       if (clients.get(args.phone) === client) clients.delete(args.phone)

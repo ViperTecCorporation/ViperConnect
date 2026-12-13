@@ -29,7 +29,7 @@ import { publishConfirmed } from './services/amqp_confirmed_publish'
 import { NonRetryableQueueError } from './services/non_retryable_queue_error'
 import { assertQueueOperationActive, observationHeaders, queueObservation, QueueObservation, withQueueDeadline } from './services/queue_delivery_context'
 import { isHistoryQueue } from './services/history_queue_context'
-import { AmqpRpcClient } from './services/amqp_rpc_client'
+import { AmqpRpcClient, amqpRpcLimits } from './services/amqp_rpc_client'
 
 export const queueDeadName = (queue: string) => `${queue}.dead`
 export const queueDelayedName = (queue: string) => `${queue}.delayed`
@@ -423,14 +423,7 @@ export const amqpRpc = async <T = unknown>(
     scope: `${queue}:${phone}`, critical: queue.includes('.session-storage.') && queue.endsWith('.identity') })
 }
 
-const rpcLimit = (name: string, fallback: number, maximum: number) => {
-  const value = Number(process.env[name])
-  return Number.isSafeInteger(value) && value > 0 && value <= maximum ? value : fallback
-}
-const rpcClient = new AmqpRpcClient(() => amqpConnect(), {
-  pending: rpcLimit('AMQP_RPC_MAX_PENDING', 64, 4096), perScope: rpcLimit('AMQP_RPC_MAX_PER_SCOPE', 8, 512),
-  bytes: rpcLimit('AMQP_RPC_MAX_PENDING_BYTES', 16777216, 268435456), reserved: 8,
-})
+const rpcClient = new AmqpRpcClient(() => amqpConnect(), amqpRpcLimits())
 export const amqpRpcDiagnostics = () => rpcClient.snapshot()
 export const closeAmqpRpc = () => rpcClient.close()
 

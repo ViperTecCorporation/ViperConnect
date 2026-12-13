@@ -14,6 +14,7 @@ import {
   UNOAPI_QUEUE_VIDEO_TRANSCODE,
 } from '../../src/defaults'
 import { UNOAPI_MEDIA_STORAGE_KEY, UNOAPI_MESSAGE_ID } from '../../src/services/messages/outgoing_media_input'
+import { RpcTransportError } from '../../src/services/amqp_rpc_client'
 
 const amqpPublishMock = amqpPublish as jest.MockedFunction<typeof amqpPublish>
 const amqpRpcMock = amqpRpc as jest.MockedFunction<typeof amqpRpc>
@@ -215,8 +216,69 @@ describe('service incoming amqp', () => {
         type: 'direct',
         priority: 5,
         maxRetries: 0,
+        timeoutMs: expect.any(Number),
       },
     )
+  })
+
+  test('non-forced group picture includes config/admission time in its original 15s caller deadline', async () => {
+    const start = 1800000000000
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(start + 7).mockReturnValueOnce(start)
+    const incoming = new IncomingAmqp(async () => ({ ...defaultConfig, provider: 'zapo', server: 'synthetic-photo-owner' }))
+    amqpRpcMock.mockResolvedValue({ url: 'https://example.invalid/picture' })
+    try {
+      await incoming.groupProfilePicture('999123456789', '12036300000001@g.us')
+      expect(amqpRpcMock).toHaveBeenCalledTimes(1)
+      expect(amqpRpcMock.mock.calls[0][4]).toEqual({ type: 'direct', priority: 5, maxRetries: 0, timeoutMs: 14993 })
+    } finally { clock.mockRestore() }
+  })
+
+  test('forced group picture refresh keeps original mutation semantics and fences shared reads', async () => {
+    const releases: Array<(value: any) => void> = []
+    amqpRpcMock.mockImplementation(() => new Promise(resolve => releases.push(resolve)))
+    const incoming = new IncomingAmqp(async () => ({ ...defaultConfig, provider: 'zapo', server: 'synthetic-photo-owner' }))
+    const first = incoming.groupProfilePicture('999123456789', '12036300000002@g.us')
+    const shared = incoming.groupProfilePicture('999123456789', '12036300000002@g.us')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    expect(amqpRpcMock).toHaveBeenCalledTimes(1)
+    const force = incoming.groupProfilePicture('999123456789', '12036300000002@g.us', true)
+    const fresh = incoming.groupProfilePicture('999123456789', '12036300000002@g.us')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    expect(amqpRpcMock).toHaveBeenCalledTimes(3)
+    expect(amqpRpcMock.mock.calls[1][4]).toEqual({ type: 'direct', priority: 5, maxRetries: 0 })
+    expect((amqpRpcMock.mock.calls[1][3] as any).args).toEqual(['12036300000002@g.us', true])
+    releases.forEach(release => release({ url: 'https://example.invalid/refreshed' }))
+    await Promise.all([first, shared, force, fresh])
+  })
+
+  test('group picture sharing cannot cross phone, owner or storage generation', async () => {
+    const releases: Array<(value: any) => void> = []
+    amqpRpcMock.mockImplementation(() => new Promise(resolve => releases.push(resolve)))
+    let selected = { ...defaultConfig, provider: 'zapo', server: 'synthetic-a', sessionStorage: {
+      backend: 'sqlite', owner: 'synthetic-a', generation: 1, storageId: '00000000-0000-4000-8000-000000000001', state: 'active',
+    } } as any
+    const incoming = new IncomingAmqp(async () => selected)
+    const first = incoming.groupProfilePicture('999123456789', '12036300000003@g.us')
+    const shared = incoming.groupProfilePicture('999123456789', '12036300000003@g.us')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    selected = { ...selected, sessionStorage: { ...selected.sessionStorage, generation: 2 } }
+    const generation = incoming.groupProfilePicture('999123456789', '12036300000003@g.us')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    selected = { ...selected, server: 'synthetic-b', sessionStorage: { ...selected.sessionStorage, owner: 'synthetic-b' } }
+    const owner = incoming.groupProfilePicture('999123456789', '12036300000003@g.us')
+    const phone = incoming.groupProfilePicture('999987654321', '12036300000003@g.us')
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    expect(amqpRpcMock).toHaveBeenCalledTimes(4)
+    releases.forEach(release => release({ url: 'https://example.invalid/isolated' }))
+    await Promise.all([first, shared, generation, owner, phone])
+  })
+
+  test('a published group picture failure is neither retried nor disguised as a successful empty result', async () => {
+    const failure = new RpcTransportError('timeout', true)
+    amqpRpcMock.mockRejectedValue(failure)
+    const incoming = new IncomingAmqp(async () => ({ ...defaultConfig, provider: 'zapo', server: 'synthetic-photo-owner' }))
+    await expect(incoming.groupProfilePicture('999123456789', '12036300000004@g.us')).rejects.toBe(failure)
+    expect(amqpRpcMock).toHaveBeenCalledTimes(1)
   })
 
   test('routes contact verification to the Zapo worker selected by the session', async () => {

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const path = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { setTimeout: delay } = require('node:timers/promises')
+const { canaryOutboundPlan } = require('./lib/zapo-canary-outbound.cjs')
 const redisUrl = new URL(process.env.REDIS_URL || '')
 assert.equal(redisUrl.hostname, 'redis')
 assert.equal(process.env.UNOAPI_SERVER_NAME, 'mobile_lab')
@@ -31,6 +32,7 @@ assert(['zapo-js', '/app/lab-dependencies/zapo112'].includes(moduleName))
 const sdk = require(moduleName)
 const sdkRoot = moduleName === 'zapo-js' ? path.dirname(require.resolve('zapo-js/package.json')) : moduleName
 const sdkVersion = require(path.join(sdkRoot, 'package.json')).version
+const outboundPlan = canaryOutboundPlan(process.env, sdkVersion)
 const expectedLiveness = process.env.ZAPO_CANARY_EXPECT_LIVENESS || ''
 if (expectedLiveness) {
   assert.equal(expectedLiveness, 'VIPER_ZAPO_INBOUND_LIVENESS_V2')
@@ -41,6 +43,7 @@ if (expectedLiveness) {
 const disableSignalPq = process.env.ZAPO_CANARY_DISABLE_SIGNAL_PQ === 'true'
 const observations = {}, states = [], listeners = {}, receipts = new Map(), started = Date.now()
 let sentProviderId, sendAccepted = false
+const acceptedMessages = []
 const safeEvents = new Set(['socket open start', 'socket open success (race winner)', 'socket open failed',
   'socket closed, scheduling reconnect', 'noise handshake failed', 'failed to decode noise frame',
   'noise session established', 'comms connected and noise session established',
@@ -117,19 +120,21 @@ async function main() {
   await service.connect(1)
   if (sendTo) {
     assert.notEqual(sendTo, phone, 'do not send to the source session')
-    phase = 'one-authorized-send'
-    const unoMessageId = randomUUID(), sendStarted = Date.now()
-    // One application send only. An uncertain result must never be retried here.
-    const result = await service.send({ to: sendTo, type: 'text', text: {
-      body: `Teste técnico ViperConnect DEV — Zapo ${sdkVersion}. Validação de conexão e entrega. Não precisa responder.`,
-    } }, { unoMessageId })
-    assert(result?.ok?.messages?.some(message => message.id === unoMessageId), 'send did not confirm the requested ID')
-    sendAccepted = true
-    const key = await service.unoStore.dataStore.loadKey(unoMessageId)
-    assert(key?.id, 'provider correlation missing after accepted send; do not resend')
-    sentProviderId = key.id
-    console.log(JSON.stringify({ event: 'canary-send-accepted', sdkVersion, elapsedMs: Date.now() - sendStarted,
-      messageHash: createHash('sha256').update(sentProviderId).digest('hex').slice(0, 12), delivered: receipts.has(sentProviderId) }))
+    for (const payload of outboundPlan) {
+      phase = `one-authorized-${payload.type}`
+      const unoMessageId = randomUUID(), sendStarted = Date.now()
+      // At most one text and one fixed synthetic document. Never retry an
+      // uncertain result, including a missing receipt or correlation key.
+      const result = await service.send(payload, { unoMessageId })
+      assert(result?.ok?.messages?.some(message => message.id === unoMessageId), 'send did not confirm the requested ID')
+      sendAccepted = true
+      const key = await service.unoStore.dataStore.loadKey(unoMessageId)
+      assert(key?.id, 'provider correlation missing after accepted send; do not resend')
+      sentProviderId ||= key.id
+      acceptedMessages.push({ type: payload.type, providerId: key.id })
+      console.log(JSON.stringify({ event: 'canary-send-accepted', sdkVersion, type: payload.type, elapsedMs: Date.now() - sendStarted,
+        messageHash: createHash('sha256').update(key.id).digest('hex').slice(0, 12), delivered: receipts.has(key.id) }))
+    }
   }
   phase = 'observe'
   const until = Date.now() + seconds * 1000
@@ -147,9 +152,11 @@ async function main() {
   console.log(JSON.stringify({ event: 'canary-result', sdkVersion, elapsedMs: Date.now() - started, states, observations, listeners,
     flags: policy ? { pqUpload: !!policy.isKeyUploadEnabled(), pqOneToOne: !!policy.isOneToOneEnabled() } : undefined,
     connected: !!nativeClient?.getState().connected, outboundSend: !!sendTo, livenessPatch: expectedLiveness || null,
-    ...(sendTo ? { sendAccepted, deliveryReceipt: receipts.get(sentProviderId) || null } : {}) }))
+    ...(sendTo ? { sendAccepted, deliveryReceipt: receipts.get(sentProviderId) || null,
+      outboundResults: acceptedMessages.map(row => ({ type: row.type, deliveryReceipt: receipts.get(row.providerId) || null })) } : {}) }))
   assert(states.length > 0 && states.every(row => row.connected), 'connection did not remain stable in the observation window')
-  if (sendTo) assert(receipts.has(sentProviderId), 'accepted send has no delivery proof in this observation window; do not resend')
+  if (sendTo) assert(acceptedMessages.length === outboundPlan.length && acceptedMessages.every(row => receipts.has(row.providerId)),
+    'accepted send has no delivery proof in this observation window; do not resend')
 }
 main().catch(error => {
   const frames = String(error.stack || '').split('\n').slice(1, 5).map(line => line.match(/([A-Za-z0-9_.-]+\.(?:c?js|mjs|ts):\d+:\d+)/)?.[1]).filter(Boolean)

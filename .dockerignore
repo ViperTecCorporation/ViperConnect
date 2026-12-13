@@ -17,6 +17,8 @@ yarn-error.log
 .playwright-cli
 output/playwright
 output/validation
+output/hostpatch-session-liveness-20261213T031517Z
+output/hostpatch-session-liveness-pictures-20261213T033914Z
 lab/registration/ipv6_relay.cjs
 lab/registration/ipv6_transport.cjs
 __tests__/services/mobile_registration_ipv6.ts

@@ -30,13 +30,20 @@ test('allows only local identity reads, never network resolution, media, scannin
 })
 
 test('routes critical reads separately while leaving every mutation and legacy media on the serial queue', async () => {
-  for (const op of ['query.contact', 'data.loadUnoId', 'data.setMessage', 'query.media']) await sessionStorageRpc(phone, config, op, [])
-  expect(jest.mocked(amqpRpc).mock.calls.map(call => call[1])).toEqual([
-    'unoapi.session-storage.owner.identity', 'unoapi.session-storage.owner.identity',
-    'unoapi.session-storage.owner', 'unoapi.session-storage.owner',
-  ])
-  expect(jest.mocked(amqpRpc).mock.calls[0][3]).toMatchObject({ generation: 3, operation: 'query.contact' })
-  expect(jest.mocked(amqpRpc).mock.calls[0][4]).toMatchObject({ timeoutMs: 15000, maxRetries: 0 })
+  const startedAt = 1800000000000
+  // Admission/dispatch advances seven milliseconds after the original read
+  // starts. Its wire deadline stays fixed; transport gets only the remainder.
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(startedAt + 7).mockReturnValueOnce(startedAt)
+  try {
+    for (const op of ['query.contact', 'data.loadUnoId', 'data.setMessage', 'query.media']) await sessionStorageRpc(phone, config, op, [])
+    expect(jest.mocked(amqpRpc).mock.calls.map(call => call[1])).toEqual([
+      'unoapi.session-storage.owner.identity', 'unoapi.session-storage.owner.identity',
+      'unoapi.session-storage.owner', 'unoapi.session-storage.owner',
+    ])
+    expect(jest.mocked(amqpRpc).mock.calls[0][3]).toMatchObject({ generation: 3, operation: 'query.contact',
+      requestedAt: startedAt, deadlineAt: startedAt + 15000, queuedAt: startedAt + 7 })
+    expect(jest.mocked(amqpRpc).mock.calls[0][4]).toMatchObject({ timeoutMs: 14993, maxRetries: 0 })
+  } finally { clock.mockRestore() }
 })
 
 test('slow legacy media does not hold an independent identity read and old queued reads still execute', async () => {

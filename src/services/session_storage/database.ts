@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Config } from '../config'
 import { assertSqliteWalSafeVersion } from './sqlite_safety'
-import { SESSION_COMPATIBILITY_DATA_FAMILIES } from './source_scope'
+import { isSessionCompatibilityDataKey } from './source_scope'
 import { createHash } from 'node:crypto'
 import { sqlDiagnostics } from '../workload_diagnostics'
 
@@ -48,6 +48,9 @@ function assertLocalPath(path: string, base: string, create: boolean) {
 
 export type SqliteValue = { key: string; value: Buffer; encoding: string; expiresAt: number | null }
 export type PutValueOptions = { expiresAt?: number | null; encoding?: string; nx?: boolean; keepEarlierExpiry?: boolean }
+export type SqlitePrunePass = { deleted: number; examined: number; budgetReached: boolean }
+type ExpiryCursor = { expiresAt: number; rowid: number }
+const COMPATIBILITY_TABLES = ['uno_kv', 'uno_hash', 'uno_set', 'uno_zset', 'uno_list'] as const
 
 /** A small, synchronous connection owned by the worker; no remote filesystem access. */
 export class SessionDatabase {
@@ -56,6 +59,7 @@ export class SessionDatabase {
   private transactionDepth = 0
   private readonly statements = new Map<string, { statement: Statement; fingerprint: string }>()
   private prepared = 0
+  private readonly pruneScopes = new Map<string, { next: number; cursors: Partial<Record<typeof COMPATIBILITY_TABLES[number], ExpiryCursor>> }>()
   constructor(readonly path: string) {
     this.native = new (sqlite().DatabaseSync)(path)
     try { assertSqliteWalSafeVersion(this.native.prepare('SELECT sqlite_version() AS version').get()?.version) }
@@ -142,25 +146,51 @@ export class SessionDatabase {
     return this.all('SELECT key,value,encoding,expires_at FROM uno_kv WHERE key>? ORDER BY key LIMIT ?', [after, limit]).map(row => ({ key: row.key, value: Buffer.from(row.value), encoding: row.encoding, expiresAt: row.expires_at }))
   }
   pruneExpired(now = Date.now(), limit = 500, phone?: string): number {
+    return this.pruneExpiredPass(now, limit, phone).deleted
+  }
+  /** LIMIT applies before scope filtering. Protected/foreign rows consume work
+   * credits too, so a no-op pass never scans an entire expiration index. */
+  pruneExpiredPass(now = Date.now(), limit = 500, phone?: string, generation?: number): SqlitePrunePass {
     if (!Number.isSafeInteger(now) || now < 0 || !Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('session_storage_prune_limit_invalid')
     if (phone !== undefined && !/^[1-9]\d{7,14}$/.test(phone)) throw new Error('session_storage_invalid_phone')
-    // Runtime maintenance supplies a phone: only Uno's data/cache namespaces,
-    // never native credentials/Signal/auth or shared coordination records.
-    const prefixes = phone ? SESSION_COMPATIBILITY_DATA_FAMILIES.map(domain => `unoapi-${domain}:${phone}`) : []
-    const privateKeys = phone ? ['own-profile', 'own-privacy', 'own-profile-cover'].flatMap(domain => [`unoapi-${domain}:v1:${phone}`, ...(domain === 'own-profile-cover' ? [] : [`unoapi-${domain}:v1:${phone}:generation`])]) : []
-    const scope = phone ? ` AND (${[...prefixes.map(() => '(key=? OR substr(key,1,?)=?)'), ...privateKeys.map(() => 'key=?')].join(' OR ')})` : ''
-    const args = [...prefixes.flatMap(prefix => [prefix, prefix.length + 1, prefix + ':']), ...privateKeys]
-    return this.transaction(() => {
-      let removed = 0
-      for (const table of ['uno_kv', 'uno_hash', 'uno_set', 'uno_zset', 'uno_list']) {
-        if (removed >= limit) break
-        removed += this.run(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE expires_at<=?${scope} ORDER BY expires_at,rowid LIMIT ?)`, [now, ...args, limit - removed]).changes
+    if (generation !== undefined && (!Number.isSafeInteger(generation) || generation < 1)) throw new Error('session_storage_invalid_generation')
+    const scope = `${phone || '*'}:${generation || 0}`
+    let state = this.pruneScopes.get(scope)
+    if (!state) {
+      if (this.pruneScopes.size >= 32) this.pruneScopes.delete(this.pruneScopes.keys().next().value!)
+      state = { next: 0, cursors: {} }; this.pruneScopes.set(scope, state)
+    }
+    const next = { next: (state.next + 1) % COMPATIBILITY_TABLES.length, cursors: { ...state.cursors } }
+    const result = this.transaction(() => {
+      let deleted = 0, examined = 0
+      for (let offset = 0; offset < COMPATIBILITY_TABLES.length && examined < limit; offset++) {
+        const table = COMPATIBILITY_TABLES[(state!.next + offset) % COMPATIBILITY_TABLES.length]
+        const allowance = limit - examined
+        const saved = state!.cursors[table], cursor = saved && saved.expiresAt <= now ? saved : undefined
+        type Candidate = { rowid: number; key: string; expires_at: number }
+        // Equality + rowid range makes progress even when millions of rows
+        // share one deadline; do not express it as an OR/filtered full scan.
+        const rows: Candidate[] = cursor ? this.all<Candidate>(`SELECT rowid,key,expires_at FROM ${table} INDEXED BY ${table}_expiry WHERE expires_at=? AND rowid>? ORDER BY rowid LIMIT ?`, [cursor.expiresAt, cursor.rowid, allowance])
+          : this.all<Candidate>(`SELECT rowid,key,expires_at FROM ${table} INDEXED BY ${table}_expiry WHERE expires_at<=? ORDER BY expires_at,rowid LIMIT ?`, [now, allowance])
+        if (cursor && rows.length < allowance) rows.push(...this.all<Candidate>(`SELECT rowid,key,expires_at FROM ${table} INDEXED BY ${table}_expiry WHERE expires_at>? AND expires_at<=? ORDER BY expires_at,rowid LIMIT ?`, [cursor.expiresAt, now, allowance - rows.length]))
+        examined += rows.length
+        for (const row of rows) {
+          if (phone && !isSessionCompatibilityDataKey(row.key, phone)) continue
+          // Point deletes retain scope/deadline checks inside the transaction.
+          deleted += this.run(`DELETE FROM ${table} WHERE rowid=? AND key=? AND expires_at<=?`, [row.rowid, row.key, now]).changes
+        }
+        const last = rows.at(-1)
+        if (rows.length === allowance && last) next.cursors[table] = { expiresAt: last.expires_at, rowid: last.rowid }
+        else delete next.cursors[table] // End reached: wrap on the next pass.
       }
-      return removed
+      return { deleted, examined, budgetReached: examined === limit }
     })
+    // Publish progress only after COMMIT. Restart/reset only repeats work.
+    this.pruneScopes.set(scope, next)
+    return result
   }
   async backup(destination: string): Promise<void> { this.ensureOpen(); if (resolve(destination) === resolve(this.path) || existsSync(destination)) throw new Error('session_storage_backup_target_exists'); await sqlite().backup(this.native, destination) }
-  close() { if (!this.closed) { this.statements.clear(); this.native.close(); this.closed = true } }
+  close() { if (!this.closed) { this.statements.clear(); this.pruneScopes.clear(); this.native.close(); this.closed = true } }
 }
 
 export function openSessionDatabase(phone: string, config: SqliteSessionConfig, options: { create?: boolean } = {}): SessionDatabase {

@@ -24,7 +24,8 @@ function fixture() {
   const lease = { acquire: jest.fn(async () => true), assertOwned: jest.fn(async () => {}), release: jest.fn(async () => {}), ownership: () => ({ key: 'synthetic', token: 'synthetic' }) }
   const deps = { owner, redis, phones: jest.fn(async () => [phone]), loadConfig: jest.fn(async () => JSON.parse(values.get(configKey)!)),
     busy: jest.fn(() => false), hasClient: jest.fn(() => false), lease: () => lease, maintain: jest.fn(() => maintenance),
-    reconcile: jest.fn(async (_phone: string, _deps: any): Promise<any> => ({ status: 'not_needed', reason: 'no_storage_transition', transportEffects: false })), now: () => 100 }
+    reconcile: jest.fn(async (_phone: string, _deps: any): Promise<any> => ({ status: 'not_needed', reason: 'no_storage_transition', transportEffects: false })), now: () => 100,
+    yieldControl: jest.fn(async () => {}) }
   return { deps, values, service: new SessionStorageMaintenanceCoordinator(deps) }
 }
 afterEach(() => { stopStorageMaintenanceCoordinator(); jest.useRealTimers() })
@@ -115,4 +116,30 @@ test('without a confirmed persistent volume the default startup cannot open any 
   const previous = process.env.UNOAPI_PROCESS_ROLE; process.env.UNOAPI_PROCESS_ROLE = 'worker'
   try { expect(await startStorageMaintenanceCoordinator()).toEqual({ started: false }) }
   finally { if (previous === undefined) delete process.env.UNOAPI_PROCESS_ROLE; else process.env.UNOAPI_PROCESS_ROLE = previous }
+})
+
+test('activity or generation changes during the cooperative yield are fenced before local pruning', async () => {
+  for (const reason of ['activity', 'generation', 'stop']) {
+    const f = fixture(); let yields = 0
+    f.deps.yieldControl.mockImplementation(async () => {
+      if (++yields !== 3) return
+      if (reason === 'activity') f.deps.busy.mockReturnValue(true)
+      if (reason === 'generation') { const next = JSON.parse(f.values.get(configKey)!); next.sessionStorage.generation++; f.values.set(configKey, JSON.stringify(next)) }
+      if (reason === 'stop') f.service.stop()
+    })
+    expect(await f.service.tick()).toMatchObject({ maintained: 0, waiting: 1 })
+    expect(f.deps.maintain).not.toHaveBeenCalled(); expect(f.values.has(taskLock)).toBe(false)
+  }
+})
+
+test('ten sequential sessions yield between local passes instead of monopolizing one socket turn', async () => {
+  const f = fixture(), trace: string[] = []
+  const phones = Array.from({ length: 10 }, (_value, index) => `99912345678${index}`)
+  for (const selected of phones) f.values.set(`unoapi-config:${selected}`, f.values.get(configKey)!)
+  f.deps.phones.mockResolvedValue(phones)
+  f.deps.loadConfig.mockImplementation(async selected => JSON.parse(f.values.get(`unoapi-config:${selected}`)!))
+  f.deps.yieldControl.mockImplementation(async () => { trace.push('yield'); await new Promise<void>(done => setImmediate(done)) })
+  f.deps.maintain.mockImplementation(selected => { trace.push(selected); return maintenance })
+  expect(await f.service.tick()).toMatchObject({ maintained: 10, failed: 0 })
+  for (let index = 1; index < phones.length; index++) expect(trace.slice(trace.indexOf(phones[index - 1]) + 1, trace.indexOf(phones[index]))).toContain('yield')
 })

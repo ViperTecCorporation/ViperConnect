@@ -40,3 +40,44 @@ test('a diagnostic sink failure does not interrupt the original SDK logger', () 
   expect(() => wrapped.info('socket closed, scheduling reconnect', { code: 1006 })).not.toThrow()
   expect(original.info).toHaveBeenCalledTimes(1)
 })
+
+test('observes connection stages across child loggers without raw handshake context', () => {
+  let at = 0
+  const original = base(), wrapped = transportDiagnosticLogger(original, '999123456789', () => at)
+  wrapped.debug('comms opening websocket', { url: 'secret', token: 'secret' })
+  at = 120
+  wrapped.child({ credentials: 'secret' }).debug('comms socket opened, starting noise session')
+  at = 350
+  wrapped.debug('comms connected and noise session established', { privateKey: 'secret' })
+  expect(logger.warn).toHaveBeenLastCalledWith(expect.objectContaining({ event: 'NOISE_READY', socketElapsedMs: 350, noiseElapsedMs: 230 }), 'ZAPO_TRANSPORT_DIAGNOSTIC')
+  expect(JSON.stringify((logger.warn as jest.Mock).mock.calls)).not.toMatch(/secret|999123456789|privateKey|credentials|url/)
+  expect(original.debug).toHaveBeenCalledTimes(3)
+})
+
+test('a suppressed new attempt resets stage timings and never attributes an old Noise stage', () => {
+  let at = 0
+  const wrapped = transportDiagnosticLogger(base(), '999123456789', () => at)
+  wrapped.debug('comms opening websocket')
+  at = 100
+  wrapped.debug('comms socket opened, starting noise session')
+  at = 1000
+  wrapped.debug('comms opening websocket')
+  at = 1100
+  wrapped.warn('socket open failed', { message: 'secret' })
+  expect(logger.warn).toHaveBeenLastCalledWith(expect.objectContaining({ event: 'SOCKET_OPEN_FAILED', socketElapsedMs: 100 }), 'ZAPO_TRANSPORT_DIAGNOSTIC')
+  expect((logger.warn as jest.Mock).mock.calls.at(-1)[0]).not.toHaveProperty('noiseElapsedMs')
+})
+
+test('missing or invalid clock intervals never manufacture elapsed times', () => {
+  let at = 50
+  const wrapped = transportDiagnosticLogger(base(), '999123456789', () => at)
+  wrapped.debug('comms connected and noise session established')
+  expect((logger.warn as jest.Mock).mock.calls.at(-1)[0]).not.toHaveProperty('socketElapsedMs')
+  wrapped.debug('comms opening websocket')
+  at = 40
+  wrapped.debug('comms socket opened, starting noise session')
+  expect((logger.warn as jest.Mock).mock.calls.at(-1)[0]).not.toHaveProperty('socketElapsedMs')
+  at = 3600051
+  wrapped.debug('comms connected and noise session established')
+  expect((logger.warn as jest.Mock).mock.calls.at(-1)[0]).not.toHaveProperty('socketElapsedMs')
+})

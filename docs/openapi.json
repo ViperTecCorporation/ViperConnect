@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "ViperConnect API",
-    "version": "4.0.50",
-    "description": "API ViperConnect para sessões Zapo, com rotas de compatibilidade de payload.\n- Endpoints versionados aceitam prefixos como `v15`, `v22` ou `v25` (ex.: `v25/{phone}/messages`).\n- Suporta envios de texto, mídia (imagem/áudio/documento/vídeo), contatos e mensagens interativas (botões/listas).\n- Respostas recebidas a status próprios de imagem/vídeo incluem context.status com available e mídia recuperada quando possível. O adapter Chatwoot entrega primeiro a mídia sintética e depois a resposta referenciando-a; outros destinos recebem somente a resposta enriquecida. Veja o guia de webhooks para limites e deduplicação.\n"
+    "version": "4.0.51",
+    "description": "API ViperConnect para sessões Zapo, com rotas de compatibilidade de payload.\n- Endpoints versionados aceitam prefixos como `v15`, `v22` ou `v25` (ex.: `v25/{phone}/messages`).\n- Suporta envios de texto, mídia (imagem/áudio/documento/vídeo), contatos e mensagens interativas (botões/listas).\n- Respostas recebidas a status próprios de imagem/vídeo incluem context.status com available e mídia recuperada quando possível. O adapter Chatwoot entrega primeiro a mídia sintética e depois a resposta referenciando-a; outros destinos recebem somente a resposta enriquecida. Veja o guia de webhooks para limites e deduplicação.\n- Leituras remotas SQLite têm admissão limitada e prazo original de 15s incluindo a espera. Saturação usa session_storage_busy; expiração usa session_storage_request_expired, sem publicar uma leitura ainda aguardando. GETs de grupos preservam HTTP 503 e {error: codigo}; não indicam agenda vazia nem desconexão comprovada do worker. Mutações não são repetidas por esse controle.\n"
   },
   "servers": [
     {
@@ -12288,6 +12288,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageReadUnavailable"
           }
         }
       }
@@ -12323,6 +12326,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageReadUnavailable"
           }
         }
       },
@@ -12428,6 +12434,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageReadUnavailable"
           }
         }
       },
@@ -12717,6 +12726,82 @@
           },
           "415": {
             "description": "Objeto não é uma imagem suportada"
+          }
+        }
+      }
+    },
+    "/v15.0/{phone}/groups/{groupId}/join_requests": {
+      "get": {
+        "summary": "Consultar solicitações pendentes de entrada no grupo",
+        "description": "Requer rotas de grupos Meta-like habilitadas e permissão da sessão. Consulta o provider e enriquece identidades com concorrência limitada; não aprova nem rejeita participantes. Não há fallback silencioso quando o provider não oferece a operação.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PhonePath"
+          },
+          {
+            "$ref": "#/components/parameters/GroupIdPath"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Solicitações pendentes, preservando LID como user_id quando disponível",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "group_id",
+                    "join_requests"
+                  ],
+                  "properties": {
+                    "group_id": {
+                      "type": "string"
+                    },
+                    "join_requests": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "wa_id": {
+                            "type": "string"
+                          },
+                          "user_id": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "requested_at": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sessão ou grupo inválido"
+          },
+          "401": {
+            "description": "Token ausente ou inválido"
+          },
+          "403": {
+            "description": "Token sem acesso à sessão"
+          },
+          "404": {
+            "description": "Rotas de grupos Meta-like desabilitadas"
+          },
+          "500": {
+            "description": "Falha de consulta ou capability ausente; não retorna sucesso com lista vazia"
+          },
+          "503": {
+            "$ref": "#/components/responses/StorageReadUnavailable"
           }
         }
       }
@@ -18473,6 +18558,38 @@
     }
   },
   "components": {
+    "responses": {
+      "StorageReadUnavailable": {
+        "description": "Leitura SQLite temporariamente indisponível. session_storage_busy indica admissão saturada; session_storage_request_expired indica que o prazo original de 15 segundos venceu, incluindo espera. session_storage_worker_unavailable indica falha do transporte/worker. Não confirma desconexão nem executa replay de mutações; retry externo de leitura deve ser espaçado.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "type": "string"
+                }
+              }
+            },
+            "examples": {
+              "busy": {
+                "value": {
+                  "error": "session_storage_busy"
+                }
+              },
+              "expired": {
+                "value": {
+                  "error": "session_storage_request_expired"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "securitySchemes": {
       "ServiceControlToken": {
         "type": "http",
@@ -19591,6 +19708,7 @@
               },
               "workerIdentity": {
                 "type": "object",
+                "description": "Identidade validada do worker. SERVER_NAME ausente/vazio usa server_1 como o roteamento; STORAGE_WORKER_ID é opcional e, se informado, deve coincidir. Nomes inválidos/divergentes falham; não infere nem renomeia owner persistido",
                 "properties": {
                   "valid": {
                     "type": "boolean"

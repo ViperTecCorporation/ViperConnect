@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { AmqpRpcClient, RpcTransportError, RpcRequest } from '../../src/services/amqp_rpc_client'
+import { StorageReadLimiter, storageReadLimits } from '../../src/services/session_storage/read_limiter'
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const fixture = (limits?: { pending: number; perScope: number; bytes: number; reserved?: number }) => {
@@ -78,6 +79,24 @@ test('global, per-session, reserved critical capacity and byte admission reject 
     await Promise.all(active)
     await expect(f.request({ content: Buffer.alloc(10001) })).rejects.toMatchObject({ reason: 'busy', published: false })
     expect(f.client.snapshot()).toMatchObject({ pending: 0, pendingBytes: 0 })
+  } finally { await f.client.close() }
+})
+
+test('the read scheduler respects a smaller custom transport scope while leaving an independent mutation slot', async () => {
+  const custom = { pending: 12, perScope: 2, bytes: 10000, reserved: 8 }, f = fixture(custom)
+  const gate = new StorageReadLimiter(storageReadLimits(custom))
+  try {
+    const reads = Array.from({ length: 40 }, () => gate.run('one', 10, Date.now() + 10000, () => f.request({ scope: 'one' })))
+    const mutation = f.request({ scope: 'one' })
+    let replied = 0
+    while (replied < 41) {
+      await tick()
+      const c = f.channels[0]
+      while (replied < c.publish.mock.calls.length) { f.reply(c, replied, replied); replied++ }
+    }
+    await Promise.all([...reads, mutation]); await tick()
+    expect(f.client.snapshot()).toMatchObject({ rejected: 0, timedOut: 0, pending: 0, pendingBytes: 0, peakPending: 2 })
+    expect(gate.snapshot()).toEqual({ active: 0, pending: 0, waiting: 0, bytes: 0, scopes: 0 })
   } finally { await f.client.close() }
 })
 

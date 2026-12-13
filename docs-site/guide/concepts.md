@@ -112,6 +112,12 @@ Inclui hash de sessão e contadores numéricos limitados, nunca stanza, conteúd
 URL, erro bruto, token ou chave. O limite é um registro por evento/sessão a cada
 30s, com contagem das repetições suprimidas; não habilita trace global.
 
+O diagnóstico também distingue `SOCKET_OPEN_START`, `NOISE_START` e
+`NOISE_READY`. Quando há etapas correspondentes na mesma tentativa, inclui
+`socketElapsedMs` e `noiseElapsedMs`; contexto/URL/chaves do SDK não são
+copiados. Esses tempos incluem atrasos de processamento do worker: não são uma
+medida isolada da latência da rede nem prova de falha IPv4/IPv6.
+
 Esse ajuste não comprova o gatilho inicial da instabilidade relatada na 4.0.48.
 RPC e SDK mudaram juntos; laboratório RPC e testes de reconexão não equivalem
 à homologação de contas reais. As versões 4.0.48 e 4.0.49 foram retiradas;

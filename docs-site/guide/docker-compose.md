@@ -19,6 +19,27 @@ imagem: a versão imutável, por exemplo `4.0.19`, e `latest`. Use `latest` para
 acompanhar o canal estável automaticamente ou fixe a versão semântica quando
 precisar controlar a janela de atualização.
 
+### Integridade da imagem e retirada de hostpaths
+
+O build integrado valida a raiz Git própria, revisão imutável e versão do
+checkout VoIP antes de compilar. Na 4.0.51 permanece VoIP 0.1.76 na revisão
+`f7b12960dc3dd4b745caf0fe81296aebdfa13679`, Zapo 1.13.0 e stores 1.4.0.
+Uma pasta antiga que herda o Git do projeto pai não comprova a origem e é
+recusada. O validador da imagem final exige os módulos das correções de
+recuperação, SQLite/RPC, grupos e diagnóstico, além das versões incorporadas.
+
+Se houver hostpatches, não remova todos os volumes: inventarie os binds de
+código, confira que a nova imagem contém suas correções e retire somente os
+binds correspondentes na janela de atualização. Preserve `x-base`, âncoras,
+ENVs, volumes de dados e demais patches. Guardas de chamadas/armazenamento e
+rollback continuam obrigatórios. Binds antigos mantidos podem mascarar código
+mais novo; publicar uma imagem não atualiza nem limpa a stack de produção.
+
+Mantenedores podem executar o workflow `ci` manualmente com
+`validation_only=true`: executa testes e build integrado, incluindo as guardas
+da imagem, mas não publica imagens nem move aliases no registro. Uma validação
+verde não é uma release publicada; a publicação normal continua pela tag.
+
 ## Proxy Nginx na borda
 
 Use quando o domínio e o TLS já são administrados pelo Nginx Proxy Manager ou

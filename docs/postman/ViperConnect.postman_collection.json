@@ -26386,6 +26386,29 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Consultar solicitações pendentes de entrada no grupo",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/{{version}}/{{phone}}/groups/{{groupId}}/join_requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "{{version}}",
+                "{{phone}}",
+                "groups",
+                "{{groupId}}",
+                "join_requests"
+              ],
+              "query": []
+            },
+            "description": "Requer rotas de grupos Meta-like habilitadas e permissão da sessão. Consulta o provider e enriquece identidades com concorrência limitada; não aprova nem rejeita participantes. Não há fallback silencioso quando o provider não oferece a operação."
+          },
+          "response": []
         }
       ]
     },

@@ -124,6 +124,9 @@ jest.mock('../../src/amqp', () => ({ amqpPublish: jest.fn().mockResolvedValue(un
 
 process.env.REDIS_URL = 'redis://mock'
 import { webhookHistory } from '../../src/services/webhook_history'
+import { stopRedisHealthProbe } from '../../src/services/redis_health'
+
+afterAll(() => stopRedisHealthProbe())
 
 import {
   acquireWebhookCircuitProbe,

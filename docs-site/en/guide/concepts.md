@@ -110,6 +110,12 @@ hash and bounded numeric counters, never stanzas, content, URLs, raw errors,
 tokens or keys. At most one record per event/session every 30s includes the count
 of suppressed repetitions; global trace is not enabled.
 
+Diagnostics also distinguish `SOCKET_OPEN_START`, `NOISE_START` and
+`NOISE_READY`. Matching stages of an attempt include `socketElapsedMs` and
+`noiseElapsedMs`, without copying SDK context, URLs or keys. These durations
+include worker scheduling delays: they do not isolate network latency or prove
+an IPv4/IPv6 fault.
+
 This does not establish the initial trigger of the reported 4.0.48 instability.
 RPC and SDK changed together; RPC benchmarks and reconnection tests do not replace
 real-account validation. Versions 4.0.48 and 4.0.49 were withdrawn; do not install

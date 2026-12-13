@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { setImmediate as yieldToSocketWork } from 'node:timers/promises'
 import type { Config } from '../config'
 import type { SqliteMaintenanceResult } from './maintenance'
 import type { StorageReconciliationDependencies, StorageReconciliationResult } from './reconciliation'
@@ -19,6 +20,7 @@ export interface StorageMaintenanceDependencies {
   cleanupStandalone?(): Promise<unknown>
   completeMigration?(phone: string): Promise<unknown>
   now?(): number
+  yieldControl?(): Promise<void>
 }
 
 const lockKey = (phone: string) => `unoapi-session-storage:task:lock:${phone}`
@@ -42,6 +44,7 @@ export class SessionStorageMaintenanceCoordinator {
   private stopped = false
   constructor(private readonly deps: StorageMaintenanceDependencies) {}
   stop() { this.stopped = true }
+  private yieldControl() { return this.deps.yieldControl?.() ?? yieldToSocketWork() }
 
   private local(config: Config) {
     return config.provider === 'zapo' && config.server === this.deps.owner && config.sessionStorage?.owner === this.deps.owner && !config.sessionStorage.fixture
@@ -69,8 +72,11 @@ export class SessionStorageMaintenanceCoordinator {
     if (this.running || this.stopped) return { ...result, skipped: true }
     this.running = true
     try {
+      await this.yieldControl()
+      if (this.stopped) return result
       await this.deps.cleanupStandalone?.().catch(() => { result.failed++ })
       for (const phone of await this.deps.phones()) {
+        await this.yieldControl()
         if (this.stopped) break
         let config: CoordinatorConfig | undefined
         try {
@@ -98,6 +104,9 @@ export class SessionStorageMaintenanceCoordinator {
           const token = randomUUID(), key = lockKey(phone)
           if (Number(await this.deps.redis.eval(RESERVE, { keys: [key], arguments: [token] })) !== 1) { result.waiting++; continue }
           try {
+            // Permit socket timers/responses to run before each bounded local
+            // pass, then revalidate generation, task ownership and activity.
+            await this.yieldControl()
             // A new task, owner or generation may have appeared while reserving.
             const fresh = await this.deps.loadConfig(phone)
             if (!this.local(fresh) || JSON.stringify(fresh.sessionStorage) !== JSON.stringify(config.sessionStorage)
@@ -125,6 +134,7 @@ export const tickStorageMaintenanceCoordinator = () => coordinator?.tick() ?? Pr
 
 export async function startStorageMaintenanceCoordinator(dependencies?: StorageMaintenanceDependencies) {
   if (coordinator) return { started: true }
+  const defaultStartup = dependencies === undefined
   if (!dependencies) {
     const { isStorageWorker, storageOwner } = module.require('./routing') as typeof import('./routing')
     const { storageCapability, storageRoot } = module.require('./capability') as typeof import('./capability')
@@ -137,7 +147,10 @@ export async function startStorageMaintenanceCoordinator(dependencies?: StorageM
     const redis = await getRedis()
     dependencies = { owner: storageOwner(), redis, phones: getSessionPhones,
       loadConfig: async phone => { const raw = await redis.get(`unoapi-config:${phone}`); if (!raw) throw new SessionStorageError(404, 'session_storage_session_not_found'); return { ...defaultConfig, useRedis: true, useS3: true, ...JSON.parse(raw), baseStore: storageRoot() } },
-      hasClient: phone => clients.has(phone), busy: phone => hasSessionStorageActivity(phone) || !!(clients.get(phone) as any)?.hasPendingStorageEvents?.(),
+      hasClient: phone => clients.has(phone), busy: phone => {
+        const client = clients.get(phone) as any
+        return hasSessionStorageActivity(phone) || !!client?.hasPendingStorageEvents?.() || client?.connected === false
+      },
       maintain: module.require('./maintenance').maintainSessionSqlite, reconcile: module.require('./reconciliation').reconcileInterruptedStorage,
       cleanupUploads: module.require('./backup_upload').cleanExpiredStorageUploads,
       cleanupStandalone: () => module.require('./standalone_staging').cleanExpiredStandaloneStaging(storageOwner()),
@@ -150,7 +163,9 @@ export async function startStorageMaintenanceCoordinator(dependencies?: StorageM
   }
   coordinator = new SessionStorageMaintenanceCoordinator(dependencies)
   timer = setInterval(() => { void coordinator?.tick().catch(() => undefined) }, 60000); timer.unref?.()
-  // S3 staging cleanup must not delay socket recovery during worker startup.
-  void coordinator.tick().catch(() => undefined)
+  // The default worker's first pass waits for the interval, rather than compete
+  // with autoConnect and recovery on startup. Explicit/injected starts retain
+  // their immediate tick contract (including controlled maintenance tests).
+  if (!defaultStartup) void coordinator.tick().catch(() => undefined)
   return { started: true }
 }

@@ -149,6 +149,21 @@ o caminho e o mount correspondentes em vez de criar outro volume vazio.
 Aplique a configuração ao worker e confira sua capacidade no painel. Preserve
 também o serviço Redis e sua `REDIS_URL`, mesmo com as três ENVs acima.
 
+### Atualizar instalações antigas sem mudar a identidade
+
+Na 4.0.51, `UNOAPI_SERVER_NAME` ausente ou vazio usa `server_1`, como o
+roteamento já fazia. Isso corrige uma inconsistência antiga: a guarda SQLite
+exigia a ENV explícita mesmo quando o restante do processo já usava esse padrão.
+Não é uma ENV nova exigida pela atualização. Espaços/nome inválido continuam
+rejeitados. `UNOAPI_STORAGE_WORKER_ID` é opcional; se existir, deve ser igual ao
+nome do servidor. Não crie um alias diferente para "consertar" a conexão.
+
+Esse padrão não adota um dono persistido como `worker_1` ou outro nome: preserve
+o `UNOAPI_SERVER_NAME` real desse worker e a afinidade das filas. Em múltiplos
+workers/servidores, configure nomes estáveis explicitamente. Preserve também
+backend, volume e raiz SQLite existentes; a atualização não move bancos,
+renomeia donos, gera QR ou faz fallback de uma sessão SQLite para Redis.
+
 Administrador: **Sessão → Visão geral → Armazenamento da sessão**:
 
 - **SQLite indisponível neste worker.** Abra **Como configurar** para ver o
@@ -541,24 +556,59 @@ ação explícita com autorização e política de backup.
 
 ### Manutenção e tarefas interrompidas
 
-O worker dono executa manutenção na inicialização e a cada 60 segundos, sem
-sobrepor ciclos. Cada sessão SQLite elegível recebe orçamento de até 500 linhas
-expiradas por passagem. Sessões de outro dono, fixtures, tarefas com lock e
-trabalhos/eventos em andamento são ignorados. Auth, Signal e demais chaves
+O worker dono inicia a manutenção após 60 segundos e a repete a cada 60 segundos,
+sem sobrepor ciclos. Cada sessão SQLite elegível recebe orçamento de até 500
+**candidatos examinados**, não apenas linhas apagadas. As consultas usam páginas
+por índice/keyset antes de filtrar o escopo, incluindo no orçamento registros
+protegidos. Há rotação entre tabelas e passagem de controle ao event loop entre
+sessões; clientes ainda conectando/em recuperação não disputam a poda.
+Sessões de outro dono, fixtures, tarefas com lock e trabalhos/eventos em andamento
+são ignorados. Auth, Signal e demais chaves
 criptográficas não entram na poda; tombstones e a política de retenção são
 preservados. Não há `VACUUM` automático: páginas liberadas podem ser reutilizadas
 pelo SQLite, mas isso não promete arquivo menor nem RAM devolvida ao sistema.
 
-O mesmo coordenador inspeciona transições interrompidas e journals pendentes.
-Essa rotina de reconciliação não conecta, reenvia, promove arquivos ou exclui
-a origem; a retomada e limpeza de migrações com backup já verificado são o
-fluxo separado descrito acima. A reconciliação só pode reparar
-metadados quando identidade, geração, arquivos e lease permitem uma conclusão
-segura. Origem Redis sem comprovação de integridade, arquivo promovido ou fase
-ambígua permanece em `recovery_required`, com ação de conferência explícita.
-Falha de limpeza após cutover continua exigindo a finalização verificada da
-origem. GETs do painel apenas leem os recibos; consultar o estado não inicia
-manutenção ou recuperação.
+Os recibos acrescentam `candidateBudget`, `examinedCompatibility`,
+`examinedNative`, `totalExamined` e `candidateBudgetReached`; os campos antigos
+de exclusões são preservados. Cursores locais por conexão/geração avançam mesmo
+sem exclusões e voltam ao início após uma passagem. Reiniciar repete trabalho,
+não perde dados; a limpeza de um acervo grande pode precisar de muitos ciclos.
+Esse orçamento não é um prazo rígido: uma operação, lock ou fsync do SQLite
+ainda pode demorar conforme o disco. O ensaio sintético não mede disco frio.
+
+O coordenador também inspeciona transições interrompidas e journals pendentes.
+Essa rotina não conecta, reenvia, promove arquivos ou exclui a origem; retomada
+e limpeza de migrações com backup verificado usam o fluxo separado descrito acima.
+Metadados só são reparados quando identidade, geração, arquivos e lease permitem
+conclusão segura. Situação ambígua permanece em `recovery_required`. GETs do
+painel apenas leem recibos, sem iniciar manutenção ou recuperação.
+
+### Concorrência das leituras RPC
+
+Grupos e participantes limitam o enriquecimento a quatro tarefas por requisição.
+As leituras remotas SQLite têm uma admissão compartilhada: até quatro ativas por
+fila/sessão e 32 no processo, reduzidas quando os tetos `AMQP_RPC_MAX_*` forem
+menores. O máximo retido é 128 pedidos (64 por fila/sessão), 32 KiB de JSON por
+entrada e 4 MiB no conjunto; são limites de pedidos serializados, não do RSS.
+Não há nova ENV nem aumento do limite do transporte.
+
+A espera consome o prazo original de leitura de 15 segundos. Saturação retorna
+`503 session_storage_busy`; expiração retorna
+`503 session_storage_request_expired`, sem publicar o trabalho ainda aguardando.
+`compat.get` e `compat.keys` também são leituras com prazo e deduplicação de
+pedidos idênticos em andamento. Nos GETs de grupos, detalhes, participantes e
+solicitações, esses erros são `{ "error": "codigo" }`, nunca uma lista vazia.
+Mutações não entram nessa fila e não são repetidas automaticamente; resultado
+incerto continua exigindo conferência. Configurações de transporte com apenas
+uma vaga não conseguem reservar outra simultânea para mutações.
+
+Em cache miss de foto de grupo, a leitura normal `groupProfilePicture` também
+usa a admissão compartilhada, agora no escopo da fila incoming da sessão.
+Pedidos idênticos em andamento são unidos; só a espera/timeout do solicitante
+tem prazo de 15s. Um trabalho já publicado pode terminar depois desse prazo
+ou dos 5s de espera opcional do controller: não há cancelamento nem reenvio.
+Forçar refresh e outras mutações mantêm seu caminho anterior. Falha de foto
+opcional pode omitir a imagem sem transformar a lista inteira em erro.
 
 ## Backup e recuperação
 

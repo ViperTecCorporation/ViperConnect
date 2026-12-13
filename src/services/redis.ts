@@ -29,6 +29,7 @@ import { setRetainedMessageStatus } from './messages/message_status_retention'
 import { assertSafeSessionConfigPatch } from './session_storage/config_patch'
 import { SendError } from './send_error'
 import { webhookList } from './webhook_config'
+import { startRedisHealthProbe } from './redis_health'
 
 const {
   signalPurgeDeviceListEnabled: SIGNAL_PURGE_DEVICE_LIST_ENABLED,
@@ -68,10 +69,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const REDIS_CONNECT_MAX_RETRIES = parseInt(process.env.REDIS_CONNECT_MAX_RETRIES || '30')
 const REDIS_CONNECT_RETRY_DELAY_MS = parseInt(process.env.REDIS_CONNECT_RETRY_DELAY_MS || '2000')
 // Health-check flags/intervals
-let redisHealthStarted = false
 let authSignalPruneDailyStarted = false
-const REDIS_HEALTH_INTERVAL_MS = 15_000
-const REDIS_PING_WARN_MS = 200
 let startupMigrationsDone = false
 const isCacheValid = (ts: number, ttlMs: number) => ttlMs <= 0 || (Date.now() - ts) <= ttlMs
 const authCache: Map<string, { value: string | null, ts: number }> = new Map()
@@ -118,25 +116,8 @@ export const startRedis = async (redisUrl = REDIS_URL, retried = false) => {
       }
     })
     logger.info(`Started redis!`)
-    // Health check loop (detect latência/queda)
-    if (!redisHealthStarted) {
-      redisHealthStarted = true
-      try {
-        const healthTimer = setInterval(async () => {
-          const start = Date.now()
-          try {
-            await client.ping()
-            const dur = Date.now() - start
-            if (dur > REDIS_PING_WARN_MS) {
-              logger.warn('Redis ping lento: %d ms', dur)
-            }
-          } catch (e) {
-            logger.warn(e as any, 'Redis ping falhou')
-          }
-        }, REDIS_HEALTH_INTERVAL_MS)
-        healthTimer.unref?.()
-      } catch {}
-    }
+    // Same ping policy, with bounded local-process context and no overlap.
+    try { startRedisHealthProbe(() => client, logger) } catch {}
   }
   if (client && !startupMigrationsDone) {
     startupMigrationsDone = true

@@ -1,4 +1,4 @@
-import { escapeHtml } from '../core/html.js?v=4.0.50-ac3f82c0';
+import { escapeHtml } from '../core/html.js?v=4.0.51-ac3f82c0';
 const parseOrder = (value) => {
     try {
         const parsed = typeof value === 'string' ? JSON.parse(value) : value;

@@ -1154,6 +1154,57 @@ describe('ClientZapo', () => {
     )
   })
 
+  test('bounds startup group-cache writes instead of fanning out every participant at once', async () => {
+    const groups = Array.from({ length: 6 }, (_, i) => ({
+      id: `group-${i}@g.us`, subject: `Group ${i}`,
+      participants: Array.from({ length: 80 }, (_, n) => ({ jid: `lid-${i}-${n}@lid`, phoneNumber: `155500${i}${n}` })),
+    }))
+    client.group.queryAllGroups.mockResolvedValue(groups as never)
+    let active = 0, peak = 0
+    const write = async () => {
+      active++; peak = Math.max(peak, active)
+      await new Promise<void>(resolve => setImmediate(resolve))
+      active--
+    }
+    dataStore.setGroupMetada.mockImplementation(write)
+    dataStore.setJidMapping.mockImplementation(write)
+    Object.assign(service as any, { unoStore: { dataStore }, socket: client, connected: true })
+
+    await (service as any).syncGroupCache(client)
+
+    expect(peak).toBeLessThanOrEqual(4)
+    expect(dataStore.setGroupMetada).toHaveBeenCalledTimes(6)
+    expect(dataStore.setJidMapping).toHaveBeenCalledTimes(480)
+    expect(session.auth.save).not.toHaveBeenCalled()
+  })
+
+  test.each(['manual', 'generation', 'socket', 'store', 'draining', 'storage-generation'])('cancels optional group-cache hydration after yielding on %s', async reason => {
+    client.group.queryAllGroups.mockResolvedValue([
+      { id: 'first@g.us', participants: Array.from({ length: 20 }, (_p, n) => ({ jid: `member-${n}@lid`, phoneNumber: `155500${n}` })) },
+      { id: 'second@g.us', participants: [] },
+    ] as never)
+    const state = service as any
+    Object.assign(state, { unoStore: { dataStore }, socket: client, connected: true,
+      config: { ...config, sessionStorage: { backend: 'sqlite', owner: 'server_1', storageId: 'synthetic-storage', generation: 1, state: 'active' } } })
+    dataStore.setJidMapping.mockImplementation(async () => {
+      if (dataStore.setJidMapping.mock.calls.length !== 1) return
+      setImmediate(() => {
+        if (reason === 'manual') state.intentionalDisconnect = true
+        if (reason === 'generation') state.connectionGeneration++
+        if (reason === 'socket') state.socket = undefined
+        if (reason === 'store') state.unoStore = undefined
+        if (reason === 'draining') state.acceptingEvents = false
+        if (reason === 'storage-generation') state.config.sessionStorage.generation++
+      })
+    })
+
+    await state.syncGroupCache(client)
+
+    expect(dataStore.setGroupMetada).toHaveBeenCalledTimes(1)
+    expect(dataStore.setJidMapping).toHaveBeenCalledTimes(4)
+    expect(session.auth.save).not.toHaveBeenCalled()
+  })
+
   test('enriches group messages with the subject cached in Redis', async () => {
     dataStore.getGroupMetada.mockResolvedValue({
       id: '120363363045088699@g.us',

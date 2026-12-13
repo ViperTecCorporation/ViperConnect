@@ -29,6 +29,40 @@ toggle público do Manager/ENV. Novas chaves persistentes exigem o backup e
 Atualizar o SDK não substitui o plugin VoIP próprio pelas novidades de vídeo
 do upstream. Fonte: [Zapo 1.13.0](https://github.com/vinikjkkj/zapo/releases/tag/v1.13.0).
 
+## Recuperação da primeira conexão
+
+Uma falha inicial de transporte reconhecida (por exemplo, timeout de conexão
+ou reset de rede) mantém uma única instância gerenciada e agenda nova tentativa
+pelo backoff existente, de 1 a 60 segundos. O erro original continua sendo
+devolvido aos chamadores iniciais; enquanto aguarda, uma consulta que precisa
+do cliente pode receber `503 zapo_startup_recovery_pending`. Isso não confirma
+que a conexão já abriu e não reenvia mensagens automaticamente.
+
+Cada tentativa revalida cadastro, configuração, geração e lease. Suspensão,
+remoção, troca de provedor/identidade ou desconexão manual cancelam a retomada.
+Se uma conta antes pareada perder o auth durante a espera, a recuperação para
+com `zapo_startup_recovery_auth_missing`, em vez de iniciar um QR silencioso.
+Falhas desconhecidas, de configuração ou criptografia não viram retries de rede.
+O ajuste não muda a versão Web, a recuperação 405 ou as flags PQ do SDK.
+
+### Rajadas locais e diagnóstico Redis
+
+A hidratação opcional do cache de grupos usa lotes de até quatro mapeamentos
+por execução e cede o event loop entre lotes/grupos. Revalida socket, geração,
+store e cancelamento antes de continuar; não altera auth/criptografia nem
+reinicia a conexão. Dez execuções podem somar até quarenta gravações simultâneas;
+eventos da mesma sessão também podem se sobrepor. Não é uma quota global por
+sessão/worker nem um SLA de disco.
+
+O healthcheck Redis mantém intervalo de 15s e limiar de aviso de 200ms, com
+apenas um ping em voo. Avisos lentos/falhas acrescentam campos numéricos:
+`roundTripMs`, `intervalDelayMs`, `eventLoopWindowMaxMs`,
+`eventLoopUtilization` e `processCpuPercent`; telemetria indisponível é omitida.
+O histograma local usa resolução de 20ms. As métricas de janela podem incluir
+trabalho anterior ao ping e permitem correlação, não separar com exatidão tempo
+de servidor, rede e agendamento local. Não há ENV, timeout ou conexão nova.
+Um aviso antigo sem essas métricas não comprova que o Redis estava lento.
+
 ## 1. Escute o Socket.IO antes do registro
 
 O QR Code e o código de pareamento são eventos assíncronos. Conecte em `/ws`,

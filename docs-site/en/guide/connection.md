@@ -29,6 +29,40 @@ public Manager/ENV toggle. Persistent keys require compatible
 The SDK upgrade does not replace the custom VoIP plugin with upstream video
 features. Source: [Zapo 1.13.0](https://github.com/vinikjkkj/zapo/releases/tag/v1.13.0).
 
+## Initial connection recovery
+
+A recognized initial transport failure (such as connection timeout or network
+reset) retains one managed instance and schedules another attempt using the
+existing 1–60 second backoff. Initial callers still receive the original error;
+while waiting, operations requiring the client may receive
+`503 zapo_startup_recovery_pending`. This does not confirm an open connection
+or automatically replay any message.
+
+Every attempt revalidates registration, configuration, generation and lease.
+Suspension, removal, provider/identity changes and manual disconnect cancel
+recovery. If a previously paired account loses auth while waiting, recovery
+stops with `zapo_startup_recovery_auth_missing` instead of silently starting QR
+pairing. Unknown, configuration or cryptographic failures are not retried as
+network errors. Web version, 405 recovery and SDK PQ flags are unchanged.
+
+### Local bursts and Redis diagnostics
+
+Optional group-cache hydration uses batches of at most four mappings per
+invocation and yields between batches/groups. It rechecks socket, generation,
+store and cancellation before continuing, without changing auth/cryptography
+or restarting connections. Ten invocations may still issue forty concurrent
+writes; events for one session may also overlap. This is not a global
+per-session/worker quota or disk SLA.
+
+Redis health checks retain the 15s cadence and 200ms warning threshold, with
+one ping in flight. Slow/failure warnings add numeric fields `roundTripMs`,
+`intervalDelayMs`, `eventLoopWindowMaxMs`, `eventLoopUtilization` and
+`processCpuPercent`; unavailable telemetry is omitted. The local histogram
+uses 20ms resolution. Window metrics may include work before the ping: they
+support correlation, not exact attribution to server, network or scheduling.
+No new ENV, timeout or connection is introduced. An older warning without
+these fields does not prove Redis server slowness.
+
 Register a phone number with the Zapo engine, then request either a QR code or
 pairing code. Keep the same connection type until the session is deregistered.
 

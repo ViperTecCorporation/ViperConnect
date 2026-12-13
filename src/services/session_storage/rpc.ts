@@ -15,6 +15,7 @@ import { storageReads as reads } from './read_coalescer'
 import { storageDiagnostics } from '../workload_diagnostics'
 import { RpcTransportError } from '../amqp_rpc_client'
 import { StorageRpcOutcomeUnknown } from './rpc_outcome_unknown'
+import { storageReadLimiter } from './read_limiter'
 
 export const storageReadDiagnostics = () => reads.snapshot()
 
@@ -23,16 +24,23 @@ export async function sessionStorageRpc<T>(phone: string, config: Config, operat
   const timeoutMs = storageReadTimeout(operation), requestedAt = Date.now()
   const scope = `${owner}:${phone}`, encodedArgs = storageWireEncode(args)
   if (!timeoutMs) reads.invalidate(scope)
-  const load = () => amqpRpc<any>(UNOAPI_EXCHANGE_BRIDGE_NAME, sessionStorageQueue(owner, isIdentityRead(operation)), '', {
-    phone, generation: config.sessionStorage?.generation || 0, operation, args: encodedArgs, queuedAt: Date.now(),
-    ...(operation.startsWith('standalone.') ? { targetOwner: owner } : {}),
-    ...(timeoutMs ? { requestedAt, deadlineAt: requestedAt + timeoutMs } : {}),
-  }, { type: 'direct', priority: 5, maxRetries: 0, ...(timeoutMs ? { timeoutMs } : {}) })
+  const queue = sessionStorageQueue(owner, isIdentityRead(operation))
+  const load = () => {
+    const remaining = timeoutMs && requestedAt + timeoutMs - Date.now()
+    if (timeoutMs && remaining! <= 0) throw new SendError(503, 'session_storage_request_expired')
+    return amqpRpc<any>(UNOAPI_EXCHANGE_BRIDGE_NAME, queue, '', {
+      phone, generation: config.sessionStorage?.generation || 0, operation, args: encodedArgs, queuedAt: Date.now(),
+      ...(operation.startsWith('standalone.') ? { targetOwner: owner } : {}),
+      ...(timeoutMs ? { requestedAt, deadlineAt: requestedAt + timeoutMs } : {}),
+    }, { type: 'direct', priority: 5, maxRetries: 0, ...(timeoutMs ? { timeoutMs: remaining } : {}) })
+  }
   let response: any
   try {
     const serialized = timeoutMs ? JSON.stringify([scope, config.sessionStorage, operation, encodedArgs]) : ''
-    response = timeoutMs && serialized.length <= 32768
-      ? await reads.run(scope, createHash('sha256').update(serialized).digest('hex'), load) : await load()
+    response = timeoutMs
+      ? await reads.run(scope, createHash('sha256').update(serialized).digest('hex'), () =>
+        storageReadLimiter.run(`${queue}:${phone}`, Buffer.byteLength(serialized), requestedAt + timeoutMs, load))
+      : await load()
   }
   catch (error) {
     if (error instanceof SendError) throw error

@@ -17,6 +17,12 @@ import type { SaveContactInput, SaveContactResponse } from './contacts/contact_b
 import { resolveWhatsAppEngine } from './providers/provider_resolver'
 import { UNOAPI_MEDIA_STORAGE_KEY, UNOAPI_MESSAGE_ID } from './messages/outgoing_media_input'
 import { assertSessionConfigRegistered } from './session_storage/connection_registration'
+import { createHash } from 'node:crypto'
+import { StorageReadCoalescer } from './session_storage/read_coalescer'
+import { storageReadLimiter } from './session_storage/read_limiter'
+
+const groupPictureReads = new StorageReadCoalescer()
+const GROUP_PICTURE_READ_TIMEOUT_MS = 15000
 
 type GroupManagementAction =
   | 'groupCreate'
@@ -49,10 +55,12 @@ export class IncomingAmqp implements Incoming {
   }
 
   private async groupManagementRpc<T>(phone: string, action: GroupManagementAction, args: unknown[] = []): Promise<T> {
+    const requestedAt = Date.now()
     const config = await this.getConfig(phone)
-    return amqpRpc<T>(
+    const queue = this.queue(config), scope = `${queue}:${phone}`
+    const send = (timeoutMs?: number) => amqpRpc<T>(
       UNOAPI_EXCHANGE_BRIDGE_NAME,
-      this.queue(config),
+      queue,
       phone,
       {
         type: 'group_management',
@@ -63,8 +71,25 @@ export class IncomingAmqp implements Incoming {
         type: 'direct',
         priority: 5,
         maxRetries: 0,
+        ...(timeoutMs ? { timeoutMs } : {}),
       },
     )
+    // Only the non-forced picture lookup is a shareable read. Refreshes and
+    // group mutations keep their original admission/results and fence sharing.
+    if (action !== 'groupProfilePicture' || args[1] !== false) {
+      groupPictureReads.invalidate(scope)
+      return send()
+    }
+    const serialized = JSON.stringify([scope, config.provider, config.sessionStorage, args])
+    const deadlineAt = requestedAt + GROUP_PICTURE_READ_TIMEOUT_MS
+    return groupPictureReads.run(scope, createHash('sha256').update(serialized).digest('hex'), () =>
+      storageReadLimiter.run(scope, Buffer.byteLength(serialized), deadlineAt, () => {
+        const remaining = deadlineAt - Date.now()
+        if (remaining <= 0) throw new SendError(503, 'session_storage_request_expired')
+        // No retry: a published read may still finish on the owner after its
+        // caller stops waiting. This does not alter forceRefresh mutations.
+        return send(remaining)
+      }))
   }
 
   public async contacts(phone: string, numbers: string[]) {

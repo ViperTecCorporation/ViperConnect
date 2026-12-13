@@ -13,6 +13,17 @@ export interface RpcRequest {
   timeoutMs: number; scope?: string
   critical?: boolean
 }
+export type RpcLimits = { pending: number; perScope: number; bytes: number; reserved?: number }
+
+/** One parser for transport admission and the narrower storage-read scheduler. */
+export function amqpRpcLimits(env: NodeJS.ProcessEnv = process.env): RpcLimits {
+  const limit = (name: string, fallback: number, maximum: number) => {
+    const value = Number(env[name])
+    return Number.isSafeInteger(value) && value > 0 && value <= maximum ? value : fallback
+  }
+  return { pending: limit('AMQP_RPC_MAX_PENDING', 64, 4096), perScope: limit('AMQP_RPC_MAX_PER_SCOPE', 8, 512),
+    bytes: limit('AMQP_RPC_MAX_PENDING_BYTES', 16777216, 268435456), reserved: 8 }
+}
 interface Pending {
   id: string; request: RpcRequest; at: number; bytes: number; published: boolean; confirmed: boolean
   reply?: { ok: boolean; result?: unknown; error?: unknown }; timer: ReturnType<typeof setTimeout>
@@ -38,7 +49,7 @@ export class AmqpRpcClient {
   private retryAt = 0
   private counters = { published: 0, completed: 0, failed: 0, timedOut: 0, rejected: 0, lateReplies: 0, replyQueuesCreated: 0, peakPending: 0 }
 
-  constructor(private readonly connect: () => Promise<ChannelModel>, private readonly limits: { pending: number; perScope: number; bytes: number; reserved?: number } = { pending: 64, perScope: 8, bytes: 16 * 1024 * 1024, reserved: 8 }) {}
+  constructor(private readonly connect: () => Promise<ChannelModel>, private readonly limits: RpcLimits = { pending: 64, perScope: 8, bytes: 16 * 1024 * 1024, reserved: 8 }) {}
 
   request<T>(request: RpcRequest): Promise<T> {
     const scope = request.scope

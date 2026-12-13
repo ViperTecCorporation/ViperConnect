@@ -23,6 +23,9 @@ output/playwright/
 output/validation/
 # Preserved local deployment evidence, not source or release payload.
 output/hostpatch-recent-20261023/
+# Reversible production deployment packages remain local evidence, not source.
+output/hostpatch-session-liveness-20261213T031517Z/
+output/hostpatch-session-liveness-pictures-20261213T033914Z/
 lab/registration/node_modules/
 lab/registration/ipv6_relay.cjs
 lab/registration/ipv6_transport.cjs

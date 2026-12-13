@@ -5,6 +5,26 @@ proxy and for Traefik. Both use the unified `latest` image, separate web,
 broker, video and Zapo worker roles, persistent Valkey and RabbitMQ, and host
 networking for telephony.
 
+### Image integrity and retiring code hostpaths
+
+The integrated build checks the VoIP checkout's own Git root, immutable
+revision and version before compilation. Version 4.0.51 retains VoIP 0.1.76
+at `f7b12960dc3dd4b745caf0fe81296aebdfa13679`, Zapo 1.13.0 and stores 1.4.0.
+An older folder inheriting its parent repository is not source proof and is
+rejected. The final-image checker requires the corrected recovery, SQLite/RPC,
+group and diagnostic modules as well as the embedded versions.
+
+When code hostpatches exist, do not remove all volumes: inventory code binds,
+verify the new image contains their fixes, then retire only matching binds
+during the update window. Preserve `x-base`, anchors, ENVs, persistent volumes
+and unrelated patches. Call/storage guards and rollback still apply. Retained
+old binds can hide newer code; publishing does not deploy or clean production.
+
+Maintainers can dispatch the `ci` workflow with `validation_only=true` to run
+tests and the integrated build/image guards without publishing images or
+moving registry aliases. A green validation is not a published release; normal
+publication still uses the release tag.
+
 For self-hosted S3 storage, add the [optional RustFS model](/en/guide/storage-rustfs)
 with dedicated volumes and HTTPS routing. It does not switch an existing S3 destination.
 

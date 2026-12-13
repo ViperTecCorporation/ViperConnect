@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and follows SemVer when applicable.
 
+## [4.0.51] - 2026-12-13
+
+- Integrate the reversible production hostpatch: retain initial transport retries without returning an offline client as ready, bound SQLite maintenance candidates with keyset progress, and share bounded RPC read admission across storage/group picture paths.
+- Hydrate group caches in small yielding batches with lifecycle cancellation. Audit group metadata IQ 403 with real SDK pre/post-publication regression cases; preserve uncertain provider errors rather than infer a failed send from the error text alone.
+- Align omitted/empty SQLite worker identity with the existing `server_1` routing default. Keep explicit worker mismatches, invalid names, ownership/generation and persistent-volume checks fail-closed; never infer or rename a stored owner during upgrade.
+- Add bounded Redis health correlation fields for local event-loop/CPU delay without changing ping cadence, warning threshold, SDK/PQ settings or connection retries.
+- Refuse stale/misattributed VoIP build contexts and require the integrated VoIP 0.1.76 revision, pinned stores and all corrected modules in the final image. Keep Zapo 1.13.0/stores 1.4.0 and VoIP source `f7b12960dc3dd4b745caf0fe81296aebdfa13679` unchanged.
+- Document delayed media retention versus send queues, upgrade compatibility, tests and hostpath retirement. Publishing does not deploy production or replay/remove queued messages.
+
 ## [4.0.50] - 2026-12-12
 
 - Make concurrent Zapo bind/send requests share pending initialization before reading the cached client; retain lifecycle/registration fences and propagate initial failures to every waiter.

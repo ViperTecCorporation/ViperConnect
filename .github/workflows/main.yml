@@ -7,6 +7,11 @@ on:
         description: Ref do código de telefonia incorporado na imagem única
         required: false
         default: f7b12960dc3dd4b745caf0fe81296aebdfa13679
+      validation_only:
+        description: Validar testes e build integrado sem publicar imagens ou mover aliases
+        required: false
+        default: false
+        type: boolean
   push:
     branches:  [ main develop ]
     tags:
@@ -88,6 +93,9 @@ jobs:
           npm run typecheck
           npm test -- --test-concurrency=1 "test/**/*.test.ts"
 
+      - name: Validate immutable integrated build context
+        run: node scripts/check-integrated-build-context.mjs _build/voip-service '${{ steps.voip-source.outputs.sha }}'
+
       - name: Docker meta
         id: meta
         uses: docker/metadata-action@v5
@@ -124,7 +132,7 @@ jobs:
           platforms: ${{ env.DOCKER_PLATFORMS }}
           context: .
           file: ./Dockerfile
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.validation_only) }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |

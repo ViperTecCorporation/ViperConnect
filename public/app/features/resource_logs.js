@@ -1,7 +1,7 @@
-import { ApiError } from '../core/api.js?v=4.0.50-ac3f82c0';
-import { escapeHtml as e } from '../core/html.js?v=4.0.50-ac3f82c0';
-import { t } from '../core/i18n.js?v=4.0.50-ac3f82c0';
-import { renderModal } from '../components/modal.js?v=4.0.50-ac3f82c0';
+import { ApiError } from '../core/api.js?v=4.0.51-ac3f82c0';
+import { escapeHtml as e } from '../core/html.js?v=4.0.51-ac3f82c0';
+import { t } from '../core/i18n.js?v=4.0.51-ac3f82c0';
+import { renderModal } from '../components/modal.js?v=4.0.51-ac3f82c0';
 const defaults = () => ({ tail: '300', include: '', exclude: '', level: 'all', channel: 'all' });
 const formatting = (line) => `${line.timestamp || '—'} [${line.level || '?'}] [${line.channel}] ${line.text}`;
 export function logErrorMessage(error) {

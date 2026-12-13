@@ -148,6 +148,21 @@ a volume that already contains databases. If a persistent root already exists,
 keep its corresponding path and mount instead of creating an empty volume.
 Apply the configuration to the worker and check its capability in the panel.
 
+### Upgrade without changing the stored identity
+
+In 4.0.51, an omitted or empty `UNOAPI_SERVER_NAME` uses `server_1`, matching
+the existing routing default. This fixes an older inconsistency: the SQLite
+guard required the explicit ENV while the rest of the process already used
+that default. Upgrading does not require a new ENV. Whitespace/invalid names
+still fail closed. `UNOAPI_STORAGE_WORKER_ID` is optional; when supplied it
+must equal the server name. Do not create a divergent alias to fix connectivity.
+
+The default never adopts a stored owner such as `worker_1` or another name:
+retain that worker's real `UNOAPI_SERVER_NAME` and queue affinity. Explicitly
+configure stable names for multiple workers/servers. Preserve the existing
+SQLite backend, persistent volume and root path. An upgrade does not move DBs,
+rename owners, generate QR or fall back an existing SQLite session to Redis.
+
 Administrator: **Session → Overview → Session storage**:
 
 - **SQLite unavailable on this worker.** Open **How to configure** for the
@@ -539,23 +554,59 @@ backup policy.
 
 ### Maintenance and interrupted tasks
 
-The owning worker runs maintenance at startup and every 60 seconds, without
-overlapping cycles. Each eligible SQLite session has a budget of at most 500
-expired rows per pass. Foreign owners, fixtures, locked tasks and active
-jobs/events are skipped. Auth, Signal and other cryptographic keys are outside
+The owning worker starts maintenance after 60 seconds and repeats every 60
+seconds without overlapping cycles. Each eligible SQLite session has a budget
+of at most 500 **examined candidates**, not just deleted rows. Indexed/keyset
+pages are bounded before scope filtering; protected records consume credits too.
+Tables rotate and the coordinator yields to the event loop between sessions;
+clients still connecting/recovering do not compete with pruning. Foreign owners,
+fixtures, locked tasks and active jobs/events are skipped. Auth, Signal and other cryptographic keys are outside
 pruning; tombstones and retention policy remain intact. No automatic `VACUUM`
 runs: freed pages may be reused internally, but this promises neither a smaller
 file nor RAM returned to the operating system.
 
-The same coordinator inspects interrupted transitions and pending journals.
-That reconciliation routine never connects, replays, promotes files or deletes
-source data; resuming and cleaning a migration with a verified backup is the
-separate handoff described above. Reconciliation repairs metadata only when
-identity, generation, files and ownership establish
-a safe result. An unverified Redis source, a promoted file or an ambiguous phase
-remains `recovery_required` with an explicit review action. Failed post-cutover
-source cleanup still requires verified finalization. Panel GET requests only
-read receipts; observing status never starts maintenance or recovery.
+Receipts add `candidateBudget`, `examinedCompatibility`, `examinedNative`,
+`totalExamined` and `candidateBudgetReached`; existing deletion fields remain.
+Local connection/generation cursors advance even without deletion and wrap after
+a pass. Restart repeats work without losing data; large backlogs can require
+many cycles.
+This is not a hard time limit: an individual SQLite operation, lock or fsync
+can still take longer depending on disk conditions. Synthetic tests do not
+measure cold production disk I/O.
+
+The coordinator also inspects interrupted transitions and pending journals.
+Reconciliation never connects, replays, promotes files or deletes source data;
+verified migration handoff/cleanup uses the separate workflow described above.
+Metadata is repaired only when identity, generation, files and ownership prove
+a safe result. Ambiguity remains `recovery_required`. Panel GETs only read
+receipts; they never start maintenance or recovery.
+
+### RPC read concurrency
+
+Group/participant enrichment uses four tasks per request. Remote SQLite reads
+share an admission queue: up to four active per queue/session and 32 per process,
+lowered for smaller `AMQP_RPC_MAX_*` transport limits. Retention is bounded to
+128 requests (64 per queue/session), 32 KiB serialized JSON per entry and 4 MiB
+overall. These are serialized-request bounds, not an RSS ceiling. No new ENV or
+higher transport limit is introduced.
+
+Waiting consumes the original 15-second read deadline. Saturation returns
+`503 session_storage_busy`; expiration returns
+`503 session_storage_request_expired` without publishing work still waiting.
+`compat.get` and `compat.keys` now share read deadlines and in-flight identical
+request coalescing. Group list/details/participants/join-request GETs return
+these failures as `{ "error": "code" }`, never a successful empty list.
+Mutations bypass this queue and are never automatically replayed; uncertain
+results still require checking. A transport configured with only one slot cannot
+reserve another concurrent slot for mutations.
+
+On a group-picture cache miss, normal `groupProfilePicture` reads also use the
+shared admission queue, scoped to that session's incoming queue. Identical
+in-flight requests share one operation. Waiting/caller timeout is bounded to
+15s; already-published work may finish after this deadline or the controller's
+optional 5s wait. It is neither canceled nor replayed. Forced refresh and other
+mutations retain their prior path. An optional picture failure may omit the
+image without failing the entire group list.
 
 ## Backup and recovery
 
