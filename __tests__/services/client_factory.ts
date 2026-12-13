@@ -81,4 +81,61 @@ describe('provider client factory', () => {
     await expect(getClientProvider(args)).resolves.toBe(managed)
     expect(ClientZapo).toHaveBeenCalledTimes(1)
   })
+
+  test('ten simultaneous sessions do not expose clients whose first connection is still pending', async () => {
+    const gates = Array.from({ length: 10 }, () => {
+      let resolve!: () => void
+      const promise = new Promise<void>(done => { resolve = done })
+      return { promise, resolve }
+    })
+    for (const gate of gates) {
+      ;(ClientZapo as unknown as jest.Mock).mockImplementationOnce(() => ({
+        connect: jest.fn(() => gate.promise), disconnect: jest.fn(),
+      }))
+    }
+    const argumentsByPhone = gates.map((_gate, index) => ({
+      phone: `99900000000${index}`,
+      listener: mockDeep<Listener>(),
+      getConfig: async () => ({ ...defaultConfig, provider: 'zapo' as const, autoConnect: true }),
+      onNewLogin: jest.fn(),
+    }))
+    const first = argumentsByPhone.map(args => getClientProvider(args))
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+    expect(ClientZapo).toHaveBeenCalledTimes(10)
+    let premature = 0
+    const duplicate = argumentsByPhone.map(args => getClientProvider(args).then(value => { premature++; return value }))
+    try {
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+      expect(premature).toBe(0)
+    } finally {
+      gates.forEach(gate => gate.resolve())
+      const originals = await Promise.all(first), copies = await Promise.all(duplicate)
+      expect(copies.every((client, index) => client === originals[index])).toBe(true)
+      expect(ClientZapo).toHaveBeenCalledTimes(10)
+    }
+  })
+
+  test('overlapping callers share the first connection failure rather than receiving an unusable client', async () => {
+    let reject!: (error: Error) => void
+    const pending = new Promise<void>((_resolve, fail) => { reject = fail })
+    const failedClient = { connect: jest.fn(() => pending), disconnect: jest.fn().mockResolvedValue(undefined) }
+    ;(ClientZapo as unknown as jest.Mock).mockImplementationOnce(() => failedClient)
+    const args = {
+      phone: '9990000000999', listener: mockDeep<Listener>(),
+      getConfig: async () => ({ ...defaultConfig, provider: 'zapo' as const, autoConnect: true }), onNewLogin: jest.fn(),
+    }
+    const first = getClientProvider(args).then(value => ({ value }), error => ({ error }))
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+    const duplicate = getClientProvider(args).then(value => ({ value }), error => ({ error }))
+    for (let turn = 0; turn < 20; turn++) await Promise.resolve()
+    const error = new Error('synthetic first connection failed')
+    reject(error)
+    const results = await Promise.all([first, duplicate])
+    expect(results).toEqual([{ error }, { error }])
+    expect(failedClient.disconnect).toHaveBeenCalledTimes(1)
+    expect(clients.has(args.phone)).toBe(false)
+    // Failure must also release the pending entry for a later controlled retry.
+    await expect(getClientProvider(args)).resolves.toBeDefined()
+    expect(ClientZapo).toHaveBeenCalledTimes(2)
+  })
 })

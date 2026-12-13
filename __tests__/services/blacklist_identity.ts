@@ -1,5 +1,20 @@
 import { blacklistTargets, normalizeBlacklistIdentity, resolveBlacklistAliases } from '../../src/services/blacklist_identity'
 
+test('canonical phone gateways do not repeat the same normalized miss, and no miss survives an event', async () => {
+  const contacts = { phoneLookupIncludesJid: true, getByJid: jest.fn(), getByPhoneNumber: jest.fn().mockResolvedValue(null) }
+  await resolveBlacklistAliases('session', ['551234567890'], async () => contacts)
+  expect(contacts.getByPhoneNumber.mock.calls).toEqual([['551234567890']])
+  contacts.getByPhoneNumber.mockResolvedValue({ jid: '123@lid', phoneNumber: '551234567890' })
+  expect(await resolveBlacklistAliases('session', ['551234567890'], async () => contacts)).toContain('123@lid')
+  expect(contacts.getByPhoneNumber).toHaveBeenCalledTimes(2)
+})
+
+test('identity errors are propagated instead of treating a failed lookup as permission to deliver', async () => {
+  const contacts = { phoneLookupIncludesJid: true, getByJid: jest.fn(), getByPhoneNumber: jest.fn().mockRejectedValue(new Error('unavailable')) }
+  await expect(resolveBlacklistAliases('session', ['551234567890'], async () => contacts)).rejects.toThrow('unavailable')
+  expect(contacts.getByPhoneNumber).toHaveBeenCalledTimes(1)
+})
+
 test.each([
   ['50113712017501:2@lid', '50113712017501@lid'],
   ['+5566996269251@s.whatsapp.net', '5566996269251'],

@@ -26,6 +26,16 @@ test('partial Redis scan is bounded, estimated and does not imply exact session 
   await expect(measureRedisSession(r, phone, '*')).rejects.toThrow('session_storage_prefix_invalid')
 })
 
+test('Redis metrics include PQ families without values or foreign session keys', async () => {
+  const r = redis()
+  r.scan.mockResolvedValue({ cursor: 0, keys: [`unoapi:zapo:signal:kyberprekey:${phone}:9`, `unoapi:zapo:signal:kyberlr:${phone}`, `unoapi:zapo:auth:${phone}:server_static_pq_key`, `unoapi:zapo:signal:kyberprekey:${phone}0:9`] })
+  const result = await measureRedisSession(r, phone)
+  expect(result.sampledKeys).toBe(3)
+  expect(result.families.map(row => row.family)).toEqual(['zapo/signal:kyberprekey', 'zapo/signal:kyberlr', 'zapo/auth'])
+  expect(JSON.stringify(result)).not.toContain(phone)
+  for (const args of r.sendCommand.mock.calls) expect(args[0].slice(0, 2)).toEqual(['MEMORY', 'USAGE'])
+})
+
 test('real SQLite metrics count/sample length only and measure database/WAL without exposing content', async () => {
   const baseStore = await mkdtemp(join(tmpdir(), 'viper-metrics-test-'))
   const config: any = { baseStore, sessionStorage: { backend: 'sqlite', storageId: randomUUID(), owner: 'server_1', generation: 1, state: 'offline', fixture: true } }

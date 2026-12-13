@@ -1,12 +1,10 @@
 import { Incoming } from '../services/incoming'
 import { Outgoing } from '../services/outgoing'
-import { UNOAPI_QUEUE_COMMANDER, UNOAPI_QUEUE_BULK_STATUS, FETCH_TIMEOUT_MS, UNOAPI_SERVER_NAME, UNOAPI_EXCHANGE_BROKER_NAME } from '../defaults'
+import { UNOAPI_QUEUE_COMMANDER, UNOAPI_QUEUE_BULK_STATUS, UNOAPI_SERVER_NAME, UNOAPI_EXCHANGE_BROKER_NAME } from '../defaults'
 import { PublishOption, amqpPublish } from '../amqp'
-import { getConfig } from '../services/config'
-import { normalizeUserOrGroupIdForWebhook, getMimetype, toBuffer, TYPE_MESSAGES_MEDIA } from '../services/transformer'
+import { getConfig, Config } from '../services/config'
+import { normalizeUserOrGroupIdForWebhook, getMimetype, TYPE_MESSAGES_MEDIA } from '../services/transformer'
 import logger from '../services/logger'
-import fetch, { Response } from 'node-fetch'
-import mime from 'mime-types'
 import { v1 as uuid } from 'uuid'
 import { buildRestrictionNoticeWebhooks } from '../services/restriction_notice'
 import { isChatwootWebhook } from '../services/webhook_config'
@@ -15,7 +13,7 @@ import { resolveWhatsAppEngine } from '../services/providers/provider_resolver'
 import { loadReplyWarning, completeReplyWarning, replyWarningStatus } from '../services/reply_warning_outbox'
 import { interactiveForChatwootWebhook, withOrderDetailsPixCopyButton } from '../services/transformer/interactive'
 import { resolveProfilePictureId } from '../services/profile_picture_identity'
-import { UNOAPI_MEDIA_PUBLIC_URL, UNOAPI_MEDIA_SOURCE, UNOAPI_MEDIA_STORAGE_KEY } from '../services/messages/outgoing_media_input'
+import { completeOutgoingMedia } from '../services/messages/outgoing_media_completion'
 
 import { outgoingEditWebhook } from '../services/messages/outgoing_edit_webhook'
 import { outgoingForwardedWebhook } from '../services/messages/outgoing_forwarded'
@@ -266,6 +264,38 @@ export class IncomingJob {
     )))
   }
 
+  private async publishConfirmedStatus(phone: string, config: Config, payload: any, id: string, timestamp: string,
+    identities: ReadonlyMap<string, string>, previous?: string, warnings?: any[]) {
+    const status = ['delivered', 'read', 'played', 'deleted'].includes(previous || '') ? previous : 'sent'
+    const event = { object: 'whatsapp_business_account', entry: [{ id: phone, changes: [{ field: 'messages', value: {
+      messaging_product: 'whatsapp', metadata: { display_phone_number: phone, phone_number_id: phone },
+      contacts: [{ wa_id: normalizeUserOrGroupIdForWebhook(payload?.to || payload?.recipient_id || phone), profile: { name: '' } }],
+      statuses: [{ id, recipient_id: normalizeUserOrGroupIdForWebhook(payload?.to || payload?.recipient_id || phone),
+        status, timestamp, ...(warnings?.length ? { warnings } : {}) }],
+    } }] }] }
+    addProviderMessageIds(event, identities)
+    await recordSessionWebhookStatuses(phone, event, config)
+    await amqpPublish(UNOAPI_EXCHANGE_BROKER_NAME, UNOAPI_QUEUE_BULK_STATUS, phone, { payload: event, type: 'whatsapp' }, { type: 'topic' })
+    await Promise.all(config.webhooks.map(w => this.outgoing.sendHttp(phone, w, event, { delay: 0 })))
+    if (warnings?.length) await completeReplyWarning(phone, id)
+  }
+
+  private async completeConfirmedMessage(phone: string, config: Config, payload: any, id: string, timestamp: string,
+    identities: ReadonlyMap<string, string>) {
+    try {
+      let messagePayload = payload[payload.type]
+      if (TYPE_MESSAGES_MEDIA.includes(payload.type)) {
+        const { dataStore, mediaStore } = await config.getStore(phone, config)
+        const mimetype = messagePayload?.link ? getMimetype(payload) : (messagePayload?.mime_type || 'application/unknown')
+        messagePayload = await completeOutgoingMedia(phone, id, messagePayload, mimetype, dataStore, mediaStore)
+      }
+      await this.sendOutgoingMessageWebhooks(phone, config.webhooks, payload, id, timestamp, messagePayload, identities)
+    } catch (error) {
+      logger.warn({ phone, message_id: id, phase: 'post_send', error_type: (error as Error)?.name }, 'OUTGOING_COMPLETION_FAILED')
+      throw error
+    }
+  }
+
   async consume(phone: string, data: object, retry?: RetryContext) {
     return module.require('../services/session_storage/activity').withSessionStorageActivity(phone, () => this.consumeSession(phone, data, retry))
   }
@@ -301,25 +331,42 @@ export class IncomingJob {
     let alreadyProcessed = false
     let successfulSend = false
     let previousStatus: string | undefined
+    let acknowledgedKey: any
     try {
-      if (config.outgoingIdempotency && !isStatusOperation) {
+      if ((config.outgoingIdempotency || provider === 'zapo') && !isStatusOperation) {
         const store = await config.getStore(phone, config)
         const existingKey = await store.dataStore.loadKey(idUno)
         const existingStatus = await store.dataStore.loadStatus(idUno)
-        if (existingKey || existingStatus) {
+        acknowledgedKey = existingKey
+        const providerAck = provider === 'zapo' && existingKey?.fromMe === true && !!existingKey?.id
+        if ((existingKey || existingStatus) && (config.outgoingIdempotency || providerAck)) {
           logger.info('Skip send (idempotent) for %s — already processed (key/status present)', idUno)
           alreadyProcessed = true
           previousStatus = existingStatus
-          successfulSend = existingStatus !== 'failed' && (!!existingKey || ['sent', 'delivered', 'read', 'deleted'].includes(existingStatus || ''))
+          successfulSend = existingStatus !== 'failed' && ((provider === 'zapo' ? providerAck : !!existingKey)
+            || ['sent', 'delivered', 'read', 'played', 'deleted'].includes(existingStatus || ''))
         }
       }
     } catch (e) {
       // For replies, inability to verify a previous send must not cause a resend
       // while its warning publication may still be pending.
-      if ((payload?.context || a.options?.videoTranscoded) && !isStatusOperation) throw e
+      if ((provider === 'zapo' || payload?.context || a.options?.videoTranscoded) && !isStatusOperation) throw e
       logger.warn(e as any, 'Ignore error checking outgoing idempotency')
     }
     if (alreadyProcessed) {
+      if (provider === 'zapo' && successfulSend) {
+        const { dataStore } = await config.getStore(phone, config)
+        const providerId = await dataStore.loadProviderId?.(idUno) || acknowledgedKey?.id
+        const resumedIdentities = new Map<string, string>()
+        if (providerId && providerId !== idUno) resumedIdentities.set(idUno, providerId)
+        const pending = (payload?.context || a.options?.videoTranscoded) ? await loadReplyWarning(phone, idUno) : undefined
+        await this.publishConfirmedStatus(phone, config, payload, idUno, pending?.timestamp || timestamp,
+          resumedIdentities, previousStatus, pending?.warnings)
+        if (acknowledgedKey?.fromMe === true) {
+          await this.completeConfirmedMessage(phone, config, payload, idUno, timestamp, resumedIdentities)
+        }
+        return { ok: { success: true, idempotent: true } }
+      }
       if (successfulSend && !previousStatus) {
         // A provider ACK/key can survive a failed status projection. Repair only
         // the local state on redelivery; never send the message a second time.
@@ -342,6 +389,7 @@ export class IncomingJob {
     }
     let response
     const identities = new Map<string, string>()
+    let confirmedStatusPublished = false
     try {
       response = await this.incoming.send(phone, payload, options)
     } catch (error) {
@@ -375,7 +423,7 @@ export class IncomingJob {
     }
     const { ok, error } = response
     const optionsOutgoing: Partial<PublishOption> = { delay: 0 } // evitar que 'sent' chegue após delivered/read
-    const rankStatus = (s: string) => ({ failed: 0, progress: 1, pending: 1, sent: 2, delivered: 3, read: 4, deleted: 5 })[`${s}`] ?? -1
+    const rankStatus = (s: string) => ({ failed: 0, progress: 1, pending: 1, sent: 2, delivered: 3, read: 4, played: 5, deleted: 6 })[`${s}`] ?? -1
     if (ok && ok.messages && ok.messages[0] && ok.messages[0].id) {
       const returnedId: string = ok.messages[0].id
       const { dataStore } = await config.getStore(phone, config)
@@ -399,53 +447,20 @@ export class IncomingJob {
       await dataStore.setUnoId(idProvider, idUno)
       const key = await dataStore.loadKey(idProvider)
       if (key) {
-        dataStore.setKey(idUno, key)
+        await dataStore.setKey(idUno, key)
       }
-      let messagePayload = payload[payload.type]
-      if (TYPE_MESSAGES_MEDIA.includes(payload.type)) {
-        const { mediaStore } = await config.getStore(phone, config)
-        const mediaKey = `${phone}/${idUno}`
-        const link = (payload?.[payload.type]?.link || '').toString()
-        const mimetype = getMimetype(payload)
-        const extension = mime.extension(mimetype)
-        const fileName = `${mediaKey}.${extension}`
-        const stagedStorageKey = `${payload?.[payload.type]?.[UNOAPI_MEDIA_STORAGE_KEY] || ''}`.trim()
-        const stagedPublicUrl = `${payload?.[payload.type]?.[UNOAPI_MEDIA_PUBLIC_URL] || link}`.trim()
-        if (stagedStorageKey) {
-          messagePayload = {
-            filename: payload[payload.type].filename,
-            caption: payload[payload.type].caption,
-            id: mediaKey,
-            mime_type: mimetype,
-            url: stagedPublicUrl,
-          }
-          await dataStore.setMediaPayload(idUno, messagePayload)
-        } else if (link && link.trim()) {
-          const response: Response = await fetch(link, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), method: 'GET' })
-          const buffer = toBuffer(await response.arrayBuffer())
-          await mediaStore.saveMediaBuffer(fileName, buffer)
-          messagePayload = {
-            filename: payload[payload.type].filename,
-            caption: payload[payload.type].caption,
-            id: mediaKey,
-            mime_type: mimetype,
-          }
-          delete messagePayload['link']
-          await dataStore.setMediaPayload(idUno, messagePayload)
-        } else {
-          logger.warn('Incoming media without link for %s type=%s; skipping media download/cache', idUno, payload.type)
-        }
-        if (messagePayload && typeof messagePayload === 'object') {
-          delete messagePayload[UNOAPI_MEDIA_STORAGE_KEY]
-          delete messagePayload[UNOAPI_MEDIA_SOURCE]
-          delete messagePayload[UNOAPI_MEDIA_PUBLIC_URL]
-          delete messagePayload.base64
-        }
+      if (provider === 'zapo' && !error) {
+        const advanced = [prevProviderStatus, prevUnoStatus].includes('deleted') ? 'deleted'
+          : [prevProviderStatus, prevUnoStatus].includes('played') ? 'played'
+            : [prevProviderStatus, prevUnoStatus].includes('read') ? 'read'
+              : [prevProviderStatus, prevUnoStatus].includes('delivered') ? 'delivered' : 'sent'
+        await this.publishConfirmedStatus(phone, config, payload, idUno, timestamp, identities, advanced, ok?.warnings)
+        confirmedStatusPublished = true
       }
-      await this.sendOutgoingMessageWebhooks(phone, config.webhooks, payload, idUno, timestamp, messagePayload, identities)
+      if (!error) await this.completeConfirmedMessage(phone, config, payload, idUno, timestamp, identities)
       // Reconcile early status updates that arrived before UNO<->provider mapping
       try {
-        if (prevProviderStatus && rankStatus(prevProviderStatus) > rankStatus(prevUnoStatus || '')) {
+        if (!confirmedStatusPublished && prevProviderStatus && rankStatus(prevProviderStatus) > rankStatus(prevUnoStatus || '')) {
           const shouldReplay = prevProviderStatus === 'delivered' || prevProviderStatus === 'read'
           if (shouldReplay) {
             const buildStatusPayload = (status: string) => ({
@@ -516,6 +531,7 @@ export class IncomingJob {
       logger.debug('Message id %s update to status %s (fallback notified)', payload?.message_id, payload?.status)
       // não retorna aqui; continua fluxo de status abaixo
     }
+    if (confirmedStatusPublished) return response
     let outgingPayload
     if (error) {
       if (idUno) {

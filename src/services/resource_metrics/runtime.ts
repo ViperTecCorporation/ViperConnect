@@ -45,7 +45,7 @@ export function startResourceMetrics(role: string) {
       state.next = Date.now() + 15 * 60000
       try {
         const buffered = await store.buffer(sample.id)
-        await archive.save(buffered)
+        await archive.save(buffered, sample)
         state.archivedAt = Date.now(); state.state = 'ready'
         await store.acknowledged(sample.id, sample.t)
       } catch {

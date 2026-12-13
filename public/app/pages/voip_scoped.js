@@ -1,6 +1,6 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.43-010277e1';
-import { historyControls, historyTable } from './voip.js?v=4.0.43-010277e1';
-import { scopedHistoryItems } from '../domain/voip_history.js?v=4.0.43-010277e1';
+import { escapeHtml as e } from '../core/html.js?v=4.0.51-ac3f82c0';
+import { historyControls, historyTable } from './voip.js?v=4.0.51-ac3f82c0';
+import { scopedHistoryItems } from '../domain/voip_history.js?v=4.0.51-ac3f82c0';
 export const scopedExtensions = (state) => {
     if (!state.capabilities?.automaticExtensions)
         return [];

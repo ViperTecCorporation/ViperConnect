@@ -11,8 +11,11 @@ let saved: Record<string, string | undefined>, directory: string
 beforeEach(() => { saved = Object.fromEntries(names.map(key => [key, process.env[key]])); names.forEach(key => { delete process.env[key] }); directory = mkdtempSync(join(tmpdir(), 'viper-owner-guard-')); jest.clearAllMocks() })
 afterEach(() => { for (const key of names) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; rmSync(directory, { recursive: true, force: true }) })
 
-test('worker identity requires an explicit safe server name and permits only an absent/equal storage alias', () => {
-  expect(storageWorkerIdentity({})).toMatchObject({ valid: false, reason: 'session_storage_server_name_required' })
+test('worker identity shares the server_1 routing default and permits only an absent/equal storage alias', () => {
+  expect(storageWorkerIdentity({})).toEqual({ valid: true, reason: undefined, server: 'server_1', worker: 'server_1' })
+  expect(storageWorkerIdentity({ UNOAPI_SERVER_NAME: '' })).toEqual(storageWorkerIdentity({}))
+  expect(storageWorkerIdentity({ UNOAPI_SERVER_NAME: ' ' })).toMatchObject({ valid: false, reason: 'session_storage_server_name_required' })
+  expect(storageWorkerIdentity({ UNOAPI_STORAGE_WORKER_ID: 'worker_1' })).toMatchObject({ valid: false, reason: 'session_storage_worker_identity_ambiguous', server: 'server_1' })
   expect(storageWorkerIdentity({ UNOAPI_SERVER_NAME: 'worker_1' })).toEqual({ valid: true, reason: undefined, server: 'worker_1', worker: 'worker_1' })
   expect(storageWorkerIdentity({ UNOAPI_SERVER_NAME: 'worker_1', UNOAPI_STORAGE_WORKER_ID: 'worker_1' }).valid).toBe(true)
   expect(storageWorkerIdentity({ UNOAPI_SERVER_NAME: 'worker_1', UNOAPI_STORAGE_WORKER_ID: 'worker_2' })).toMatchObject({ valid: false, reason: 'session_storage_worker_identity_ambiguous' })

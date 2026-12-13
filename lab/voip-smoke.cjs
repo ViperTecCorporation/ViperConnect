@@ -9,7 +9,20 @@ async function main() {
   const bridgesResponse = await fetch(`${base}/v1/zapo/bridges`, { headers })
   assert.equal(bridgesResponse.status, 200)
   const { bridges } = await bridgesResponse.json()
-  assert.ok(bridges.some(b => b.connected && b.serverId === 'mobile_lab'), 'Nenhuma bridge do worker mobile_lab conectada')
+  if (process.env.UNOAPI_STORAGE_SYNTHETIC_ONLY === 'true') {
+    assert.equal(bridges.filter(b => b.connected).length, 0, 'Synthetic lab must not have real WhatsApp bridges')
+  } else {
+    assert.ok(bridges.some(b => b.connected && b.serverId === 'mobile_lab'), 'Nenhuma bridge do worker mobile_lab conectada')
+  }
+  // Authenticate the bridge transport without a hello/session or call command.
+  const WebSocket = require('ws')
+  await new Promise((resolve, reject) => {
+    const ws = new WebSocket('ws://127.0.0.1:3097/v1/bridge/zapo', { headers: { Authorization: 'Bearer ' + process.env.VOIP_BRIDGE_TOKEN }, handshakeTimeout: 5000 })
+    const timeout = setTimeout(() => { ws.terminate(); reject(new Error('Bridge handshake timeout')) }, 6000)
+    ws.on('open', () => ws.close(1000, 'synthetic_transport_only'))
+    ws.on('close', code => { clearTimeout(timeout); code === 1000 ? resolve() : reject(new Error('Bridge transport closed: ' + code)) })
+    ws.on('error', error => { clearTimeout(timeout); reject(error) })
+  })
   console.log(JSON.stringify({ health: 'ok', anonymous: 'denied', bridges }, null, 2))
   const bootstrapResponse = await fetch(`${base}/v1/console/bootstrap`, { headers })
   assert.equal(bootstrapResponse.status, 200)

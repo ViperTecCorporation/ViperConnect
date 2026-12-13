@@ -29,8 +29,10 @@ export function voipRestartSafety(calls: any, consoleState: any, backup: any) {
   if (!Array.isArray(calls?.calls) || !Array.isArray(consoleState?.router?.locks)
     || !Array.isArray(consoleState?.registrations?.webrtc) || !Array.isArray(consoleState?.registrations?.sipRtp)
     || typeof backup?.restoring !== 'boolean') throw new ServiceControlError(423, 'control_safety_unavailable')
+  if (consoleState.router.internalCalls !== undefined && !Array.isArray(consoleState.router.internalCalls)) throw new ServiceControlError(423, 'control_safety_unavailable')
   if (backup.restoring) throw new ServiceControlError(423, 'control_storage_busy')
-  if (calls.calls.length || consoleState.router.locks.length || [...consoleState.registrations.webrtc, ...consoleState.registrations.sipRtp].some(row => row.busy === true)) throw new ServiceControlError(423, 'control_calls_active')
+  if (calls.calls.length || consoleState.router.locks.length || consoleState.router.internalCalls?.length
+    || [...consoleState.registrations.webrtc, ...consoleState.registrations.sipRtp].some(row => row.busy === true)) throw new ServiceControlError(423, 'control_calls_active')
 }
 
 export async function restartSafety() {

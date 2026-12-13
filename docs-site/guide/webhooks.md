@@ -1,5 +1,159 @@
 # Webhooks
 
+## Confirmação de envio e cache auxiliar de mídia (Zapo)
+
+Depois de um envio aceito pela Zapo, o worker registra e enfileira o recibo
+`sent` **antes** de baixar/copiar a mídia para o cache e publicar o eco. Isso
+evita que uma cópia lenta ou indisponível deixe um envio já aceito como
+"aguardando confirmação". `sent` não significa `delivered` nem `read`: essas
+etapas dependem dos recibos reais do WhatsApp. Um estado entregue/lido/reproduzido já
+conhecido não é substituído por `sent` durante a retomada.
+
+A cópia auxiliar usa stream HTTP → storage, sem `arrayBuffer()` do documento
+inteiro. Há um prazo próprio de 60 segundos para essa transferência, separado
+de `FETCH_TIMEOUT_MS`; não há ENV nova. O S3 mantém os limites internos de
+multipart e o agendamento de remoção existentes. Streaming não significa RAM
+zero: há buffers HTTP e partes multipart limitadas no storage.
+
+Se falhar o cache, o eco ou o enfileiramento do recibo depois do aceite, o retry
+consulta a chave própria persistida (`fromMe=true`) e os IDs da **mesma sessão**:
+republica a confirmação e retoma a conclusão sem chamar o envio ao WhatsApp
+novamente. O cache já confirmado por metadados é reaproveitado quando corresponde
+à sessão, mensagem e MIME; fontes Base64 já preparadas não são baixadas outra vez.
+Isso também protege a conclusão Zapo quando `outgoingIdempotency` está desligado.
+Falha ao consultar a evidência interrompe a tentativa, sem reenvio às cegas.
+Erros explícitos do provider continuam sendo `failed`, nunca `sent` artificial.
+
+Eventos repetidos podem manter o mesmo `id` e `provider_message_id`; o consumidor
+deve deduplicar/mesclar por identidade e etapa. Não é uma transação distribuída
+exactly-once: a proteção depende da evidência de aceite persistida e retida. As
+barreiras existentes de sessão/geração continuam em vigor durante migração e
+restore. Não apague essa evidência para forçar um retry nem reutilize IDs para
+outro conteúdo. Se os retries acabarem, a conclusão auxiliar pode permanecer
+incompleta na fila de falhas, sem transformar um aceite anterior em falha de envio.
+
+Falha de transporte **antes** de haver aceite comprovado mantém a política AMQP
+atual (retentativa normal após 60 segundos). Um `ECONNRESET` isolado não identifica
+se o reset veio do storage de origem, do WhatsApp ou de um intermediário. O log
+`OUTGOING_COMPLETION_FAILED`, com `phase=post_send`, identifica falha auxiliar;
+não contém a URL assinada nem o conteúdo da mídia. A correção não repara
+automaticamente mensagens antigas e testes DEV não equivalem a deploy.
+
+## Isolamento de entrega e diagnóstico de atraso
+
+O broker roteia entregas ao vivo para 16 filas duráveis fixas
+`outgoing.live.0` a `outgoing.live.15`, escolhidas pelo hash da sessão, nunca do
+contato. Cada fila consome serialmente. Um limite compartilhado por processo
+mantém no máximo `min(16, UNOAPI_QUEUE_OUTGOING_PREFETCH)` entregas HTTP ativas
+(padrão quatro), sem multiplicar a concorrência por fila. O roteador global
+trabalha com prefetch um e não faz HTTP. Histórico permanece nas filas próprias.
+Colisões de hash podem compartilhar uma faixa; não é uma quota estrita por conta
+ViperChat nem uma promessa de ordenação global entre processos ou retries.
+
+O envelope, IDs públicos, filtros, credenciais atuais, confirmação de publicação
+e orçamento de retries são preservados. Roteamento não conta como tentativa HTTP.
+O timeout do consumidor de webhook cancela o sinal HTTP e bloqueia publicações/HTTP tardios
+do mesmo contexto. Outros consumidores mantêm sua semântica anterior de timeout,
+sem cancelar callbacks duradouros do SDK. Contextos finalizados não contaminam
+o horário ou trace de eventos novos. Operações externas sem cancelamento ainda podem
+terminar internamente; aceite anterior pelo destinatário não pode ser desfeito.
+O transporte continua pelo menos uma vez e o receptor deve deduplicar pelo ID.
+
+Nas entregas AMQP, três headers opcionais permitem diagnóstico sem conteúdo:
+
+- `X-ViperConnect-First-Queued-At`: epoch em milissegundos da primeira publicação,
+  preservado durante fanout e retries; não é o horário original do WhatsApp.
+- `X-ViperConnect-Queue-Lane`: `live` ou `history`.
+- `X-ViperConnect-Trace-Id`: UUID operacional, sem telefone, token ou ID do contato.
+
+Conflito com um header de autenticação configurado mantém a autenticação e omite
+a telemetria. O ViperChat só aceita esses dados no webhook UnoAPI autenticado.
+Histórico não deve gerar alerta de atraso de atendimento ao vivo. HTTP 200 é
+aceite do webhook, não prova de mensagem exibida, áudio reproduzido ou fila vazia.
+
+**Implantação:** atualizar o broker de forma coordenada, preservando filas globais,
+histórico, retries e novas faixas. Não subir um broker antigo em paralelo supondo
+que ele conhece as faixas. Antes de rollback para imagem antiga, drenar as novas
+faixas ou manter um consumidor compatível; não purgar nem republicar os jobs.
+Mudanças locais e testes sintéticos não equivalem a deploy ou homologação real.
+
+## Figurinhas com áudio
+
+**Escopo definido em 29/11/2026:** nesta etapa, o suporte é somente para
+**receber a figurinha com áudio e disponibilizar os dois componentes no webhook**.
+O envio de figurinha com áudio pela API fica fora desta etapa e registrado como
+pendência para uma implementação futura. Isso não substitui a validação real de
+recebimento nem o suporte de reprodução no consumidor.
+
+A Zapo 1.12.2 reconhece `audioStickerMessage` e `lottieStickerMessage`.
+A Uno entrega **uma mensagem `type=sticker`**, nunca uma bolha extra de áudio.
+O áudio opcional chega em `sticker.audio`, após download/descriptografia pela
+Zapo e persistência no mesmo storage de mídia da sessão (local ou S3):
+
+```json
+{
+  "id": "UUID_UNOAPI",
+  "provider_message_id": "ID_PROVIDER",
+  "type": "sticker",
+  "sticker": {
+    "id": "999123456789/UUID_UNOAPI",
+    "mime_type": "image/webp",
+    "url": "https://media.example.test/sticker.webp",
+    "animated": true,
+    "audio": {
+      "available": true,
+      "id": "999123456789/UUID_UNOAPI-sticker-audio",
+      "mime_type": "audio/ogg",
+      "url": "https://media.example.test/sticker-audio.ogg",
+      "filename": "UUID_UNOAPI-sticker-audio.ogg",
+      "file_size": 12345,
+      "seconds": 3
+    }
+  }
+}
+```
+
+Esse é um item de `value.messages`; ecos próprios preservam o mesmo objeto
+em `value.message_echoes`/`field=smb_message_echoes` para ViperChat. As regras
+existentes de autenticação, seleção de sessão, filtros de webhook, fila, IDs,
+histórico e TTL de mídia continuam. Não exige ENV ou permissão extra. URLs do
+S3 são assinadas (sete dias); o ID resolve pelos endpoints de mídia existentes,
+enquanto o objeto existir. O ID do áudio é distinto para não sobrescrever a
+imagem. Deduplicar **mensagem** por sessão/ID e **arquivos** separadamente por
+ID ou hash de cada componente, não apenas pela imagem da figurinha.
+
+Áudio ausente no provider significa campo `audio` ausente. Falha de download,
+incluindo tamanho acima de 16 MiB, produz
+`audio: {"available":false,"error":"download_failed"}`. Falha ao salvar produz
+`storage_failed`; nesses casos não há URL nem bytes parciais no webhook e a
+figurinha visual continua. Não há retry/reupload independente automático do
+áudio, transcrição ou reprodução automática. `seconds` é opcional; `sha256`
+segue `WEBHOOK_INCLUDE_MEDIA_DATA`. Não são expostos media keys, URLs CDN
+criptografadas, Base64 nem buffers. Cada componente mantém seu MIME original.
+`animated` preserva a marca do provider; `is_lottie=true` exige renderer Lottie
+no consumidor e não converte o arquivo em WebP. O adaptador Typebot estrito
+omite `audio`, `animated` e `is_lottie`, mantendo a figurinha visual anterior.
+
+**Limite de envio:** `sticker.link`/`base64` continuam enviando a figurinha
+visual; não montam uma figurinha com áudio. O SDK novo corrige envelopes raw,
+mas sua API tipada não cria o wrapper automaticamente. Não há nesta entrega
+um composer HTTP de figurinha+áudio. Reprodução na bolha e cache/dedupe nativo
+dependem de suporte no ViperChat. Testes sintéticos cobrem o pipeline local;
+isso não comprova recepção de uma figurinha real nem publicação em produção.
+
+Referências: [release 1.12.2](https://github.com/vinikjkkj/zapo/releases/tag/v1.12.2)
+e [correção de envelopes](https://github.com/vinikjkkj/zapo/pull/353).
+
+### Pendência futura: envio de figurinha com áudio
+
+- [ ] Implementar o envio combinado pela API: definir e documentar o payload,
+  preparar/enviar imagem e áudio no envelope oficial e cobrir IDs, ecos,
+  citações/expiração e falhas com testes sintéticos e envio real.
+
+Essa pendência não foi implementada nem está incluída no escopo atual de
+recebimento/webhook. Não usar `sticker.audio` recebido no webhook como um
+contrato de envio já disponível.
+
 ## Horários de entrega e leitura Zapo
 
 Nos recibos Zapo, `statuses[].timestamp` transporta o horário explícito da
@@ -362,6 +516,48 @@ mensagem de texto explícita:
 ```
 
 ## Segurança e entrega
+
+### Consultas de identidade durante sincronização
+
+No backend SQLite, as consultas locais rápidas necessárias à entrega (incluindo
+a resolução PN/LID para a blacklist) usam uma fila interna por worker,
+`unoapi.session-storage.<owner>.identity`, com prefetch 1. Preparação de mídia,
+consultas de listagem e todas as mutações permanecem na fila serial original.
+A fila exclusiva recusa operações fora da lista de leituras permitidas e mantém
+as verificações de owner, geração, prazo de leitura e migração/restauração.
+Não há fallback para liberar uma entrega quando a blacklist não pode ser consultada.
+
+Buscas equivalentes por telefone são deduplicadas somente dentro da resolução
+atual. Não existe cache de bloqueio/ausência entre eventos: alterações de outra
+réplica continuam sendo observadas. Nenhuma identidade é inferida dos dígitos do LID.
+
+Atualize primeiro os workers de storage e confira o consumidor da fila `.identity`;
+depois atualize broker e HTTP. Não remova consumidores antigos durante a drenagem.
+Rollback de produtores pode voltar à fila original, mas mantenha o consumidor
+novo até a fila `.identity` não ter mensagens prontas ou em andamento. Não purgue
+nem mova jobs. Não muda o contrato HTTP, os IDs ou o orçamento de retries.
+O isolamento não resolve falhas S3 de assinatura nem comprova exibição no aparelho.
+
+As leituras locais de metadata `data.loadMediaPayload` e `data.getImageUrl`
+também usam a fila rápida, inclusive no serviço HTTP. Isso não inclui preparar,
+baixar ou enviar mídia, nem consultas de grupo que possam acessar a rede ou
+gravar cache; essas operações continuam na fila original.
+
+Na entrega ao ViperChat/Chatwoot, uma mensagem image/audio/video/document/sticker
+precisa conter o objeto de mídia e seu `id` não vazio. Um evento incompleto
+falha antes do POST com `webhook_media_payload_incomplete`; não é convertido
+em texto nem aceito como entrega concluída. A fila conserva o orçamento normal
+de tentativas, sem replay adicional. Placeholders view-once e falha do áudio
+opcional de figurinha não exigem download nem uma segunda mensagem. Essa guarda
+valida o contrato; não comprova disponibilidade do arquivo no bucket.
+
+O enriquecimento auxiliar de cache de contatos não aguarda mais na entrega HTTP.
+Ele executa serialmente em uma fila local de no máximo 16 tarefas, retendo só
+identificadores e nomes necessários ao cache, nunca o payload completo de mídia.
+Em saturação ou reinício, essa atualização derivada pode ser dispensada; mensagens,
+recibos, decisões de blacklist e dados canônicos não usam essa fila. A verificação
+de bloqueio continua obrigatória e falhas HTTP continuam retornando normalmente.
+Não há replay ou retry de mensagem por falha desse cache opcional.
 
 - Use HTTPS e valide o token no cabeçalho configurado.
 - Retorne `2xx` antes de executar tarefas demoradas.

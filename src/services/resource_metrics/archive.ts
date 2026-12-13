@@ -49,10 +49,11 @@ const replacePoint = (points: ResourcePoint[], point: ResourcePoint) => [...poin
 export class ResourceArchive {
   constructor(readonly objects?: MetricsObjects) {}
   async index(id: string): Promise<ResourceIndex | undefined> { return this.objects?.get(`index/${id}.json`) }
-  async save(samples: ResourceSample[]) {
+  async save(samples: ResourceSample[], observed?: ResourceSample) {
     if (!this.objects || !samples.length) return
     samples = [...samples].sort((a, b) => a.t - b.t)
-    const latest = samples.at(-1)!, id = latest.id
+    const last = samples.at(-1)!
+    const latest = observed?.id === last.id && observed.t === last.t ? observed : last, id = latest.id
     const groups = new Map<string, ResourcePoint[]>()
     for (const sample of samples) {
       const key = new Date(sample.t).toISOString().slice(0, 13)

@@ -19,6 +19,7 @@ export const TYPE_MESSAGES_TO_READ = [
   'viewOnceMessageV2',
   'viewOnceMessageV2Extension',
   'lottieStickerMessage',
+  'audioStickerMessage',
   'imageMessage',
   'videoMessage',
   'audioMessage',

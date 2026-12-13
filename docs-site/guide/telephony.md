@@ -1,5 +1,72 @@
 # Telefonia Zapo
 
+## Numeração de ramais por empresa
+
+### Entrada e saída independentes em cada grupo
+
+Ao editar **Grupo de ramais**, cada membro tem **Receber entrada do grupo** e
+**Usar linhas na saída**. As mesmas opções aparecem ao editar o ramal, por grupo.
+Os dois controles começam ligados em vínculos legados. Desligar entrada deixa o
+ramal no grupo para realizar saídas sem tocar automaticamente por aquele vínculo.
+Desligar saída impede usar as linhas concedidas pelo grupo, inclusive por prefixo
+manual. Se outro grupo conceder acesso, essa outra permissão continua válida.
+Selecionar a linha explicitamente pela API com o ramal informado também não
+contorna uma concessão de saída desativada. Chamadas administrativas sem ramal
+mantêm a autorização própria por token e linha; não são chamadas de um membro.
+
+O peso/ordem continua positivo e só ordena os vínculos habilitados para entrada.
+Um ramal pode estar em Atendimento e Suporte com permissões diferentes. Mesmo
+com ambos os controles desligados, pode realizar/receber chamadas internas e
+receber transferências explícitas de ramais da **mesma empresa**, sem precisar
+compartilhar grupo ou acesso à linha original. Transferir não concede permissão
+de saída por essa linha. SIP/UDP e SIP/WebRTC usam a mesma política.
+
+Uma exceção direta cadastrada na linha continua independente do toque do grupo;
+remova essa exceção se não quiser o toque automático por nenhum caminho. Se o
+último destino avançado elegível for removido/desativado, permanece a proteção
+existente que reativa o atendimento básico da sessão automática.
+
+A empresa é a barreira obrigatória: grupos, linhas, ramais e transferências de
+outra empresa não são destinos autorizados. O backend também revalida a empresa
+em vínculos inconsistentes, sem confiar apenas na seleção do painel.
+
+API: `extensions[].extensionGroupPermissions[groupId] = { inbound, outbound }` é
+a representação persistida. No PUT de grupo, `extensionPermissions[extensionId]`
+atualiza o mesmo vínculo. Campos/chaves omitidos preservam valores; envie `true`
+explicitamente para reativar. Ao remover o membro, suas permissões são removidas.
+Valores devem ser booleanos e as chaves devem corresponder a membros selecionados;
+HTTP 400: `invalid_extension_group_permissions` ou
+`extension_group_permission_membership_required`. Autorização do console por
+token/empresa não muda. Ramais automáticos continuam gerenciados pela sessão.
+
+O campo `dialNumber` é o número discado dentro da empresa. Duas empresas podem
+ter `1001`; na mesma empresa a repetição é bloqueada, inclusive em ramais
+desabilitados. `username` continua sendo a identidade SIP única em toda a central.
+Na criação pelo painel, informe o número e deixe o usuário SIP vazio para geração
+automática. Consulte **Credenciais** para configurar o telefone ou aplicativo.
+Ramais existentes sem `dialNumber` continuam usando seu `username` como número,
+sem troca automática de senha, ID ou registro SIP.
+
+SIP/UDP e SIP/WebRTC resolvem chamadas internas e transferências `REFER` na
+empresa da origem autenticada, não na primeira ocorrência global do número.
+Não há discagem entre empresas nem seleção de empresa por um campo livre do
+cliente. Chamadas WhatsApp, grupos, gravações e webhooks continuam vinculados aos
+IDs e usuários técnicos existentes. A integração ViperChat deve continuar usando
+as credenciais fornecidas; o webhook `extension` não passa a ser o número curto.
+
+Nas APIs administrativas, `extensionId` e `targetExtensionId` continuam sendo IDs
+estáveis. Não use um número curto duplicado nesses parâmetros. O cadastro exige
+um `username` ou `dialNumber` na criação e senha inicial. Erros HTTP 400:
+`extension_username_already_exists`, `extension_dial_number_already_exists`,
+`extension_username_must_be_numeric`, `extension_dial_number_must_be_numeric`.
+O número também não pode colidir com um alias técnico de outro ramal da mesma
+empresa. Alocação concorrente passa pela fila de configuração existente.
+
+Limites: isto não adiciona domínios SIP por empresa nem altera o motor de áudio.
+Para rollback de código antigo, primeiro remova a numeração curta diferente do
+usuário SIP dos ramais novos; o código antigo ignora esse campo e discará apenas
+pelo usuário técnico. Não é necessário reprovisionar ramais legados.
+
 O ViperConnect mantém a única sessão Zapo e conecta o worker responsável ao
 serviço de telefonia por `WS /v1/bridge/zapo`. O serviço VoIP não cria outro QR,
 repositório de credenciais ou socket de sessão. Se ele ficar offline, as
@@ -54,6 +121,70 @@ SIP, RTP, WebRTC e o proxy de mídia suportam IPv4 e IPv6 em paralelo a partir
 da telefonia `v0.1.61` e da imagem unificada `v4.0.15`. A configuração pública
 por família, Coturn e os testes de aceite estão em
 [VoIP dual-stack IPv4 e IPv6](/guide/voip-ipv6).
+
+## Chamadas e transferências entre ramais
+
+O coordenador interno incluído no VoIP 0.1.73/ViperConnect 4.0.45 conecta ramais manuais habilitados
+da mesma empresa habilitada: **SIP/UDP ↔ WebRTC/Web/nativo**, além dos pares
+SIP ↔ SIP e WebRTC ↔ WebRTC. Não exige linha WhatsApp. Ramais automáticos Zapo
+mantêm seu fluxo externo; autenticação, registro e conectividade de mídia
+continuam necessários. SIP/UDP usa PCMU/PCMA mono de 8 kHz; WebRTC mantém
+ICE/DTLS-SRTP e Opus. A ponte converte por PCM mono de 48 kHz, sem encaminhar
+o SDP privado de uma ponta para a outra. Primeira resposta válida vence entre
+os registros dos dois gateways; somente esse par conecta áudio.
+
+Transferência cega funciona por REFER do cliente e pela rota administrativa
+`POST /admin/voip/console/calls/{callId}/transfer`:
+
+```json
+{"targetExtensionId":"1020","requestedByExtensionId":"1001"}
+```
+
+`requestedByExtensionId` é opcional e escolhe o participante substituído;
+omitido em chamada interna, substitui o lado que atendeu, ou seu sucessor.
+Use o Call-ID SIP original, não o ID de histórico `internal:{callId}`.
+HTTP 200 indica início, não atendimento confirmado. O par original permanece
+até o destino aceitar. Falha/rejeição/timeout preserva a ligação original;
+no REFER, NOTIFY final antecede o BYE. Espera SIP e transferência com consulta
+seguem as regras específicas abaixo; não há conferência. O toque padrão é 30 segundos;
+native wake usa a configuração existente da empresa, limitada a 5–60 segundos,
+sem renovar o prazo após REGISTER. Wake e recuperação dependem das integrações
+e clientes compatíveis já existentes; não são habilitados apenas pelo registro.
+
+A gravação interna segue a configuração global em **Telefonia → Chamadas e
+gravações** (`GET/PUT /admin/voip/console/recording/settings`). Desativada,
+não cria arquivo; ativada, grava o par escolhido em uma única gravação através
+das transferências, com o histórico de participantes. Formato, disco/S3,
+retenção e player permanecem os mesmos. Não há envio automático para
+Chatwoot/IA por linha numa chamada sem linha WhatsApp.
+O tap usa PCM de 16 kHz, silêncio para uma ponta ausente e dois buffers de
+500 ms (~64 KB somados); esse valor não inclui codecs, writer nem RAM total.
+Falha na gravação não deve derrubar a voz.
+
+Para receber a gravação interna no ViperChat, use a integração **por empresa**
+com webhook habilitado e artefatos no modo `webhook`. A gravação pronta gera
+`call.artifacts.updated`, com `direction=internal`; o ViperChat busca o áudio
+pela rota autenticada do registro e o mantém na telefonia/histórico. Não cria
+conversa ou bolha WhatsApp para ramais. O modo legado por linha não substitui
+essa configuração para uma chamada sem linha WhatsApp. Depende também do
+consumidor ViperChat atualizado e das permissões da empresa.
+
+Com o áudio finalizado e recebido, o administrador pode ouvi-lo e baixá-lo em
+**Telefonia → Chamadas e gravações** na central e no **relatório de telefonia**
+do ViperChat, abrindo os artefatos da chamada. O relatório do ViperChat exige
+administrador da conta e obtém o arquivo por uma rota autenticada; não expõe
+URL pública do storage. O arquivo da central segue sua retenção configurada;
+a cópia recebida no ViperChat usa o armazenamento do próprio ViperChat.
+Disponibilidade de webhook não comprova entrega: após atualizar, valide uma
+chamada interna encerrada, o áudio nos dois painéis e o download administrativo.
+
+O bootstrap expõe `router.internalCalls` para bloquear restore/reinício com
+chamadas internas, inclusive sem registro momentâneo. Testes sintéticos e WAV
+passaram; o ensaio opcional com RTP/Opus reais verificou áudio, mas falhou no
+encerramento do addon nativo, também reproduzido no teste anterior. Não é
+validação integral desse ensaio. A homologação física SIP/Web/nativos e
+NAT/TURN permanece necessária. Código/teste local não significa aplicação
+ou publicação em produção; nenhum aplicativo foi modificado nesta entrega.
 
 ## Compatibilidade SIP/WebRTC e reconexão
 
@@ -171,6 +302,46 @@ Zapo como dona da sessão, contratos públicos do Meow Caller como referência d
 fio e extensões próprias do ViperConnect para bridge, codec, dual-stack,
 recuperação e telemetria. Veja [VoIP dual-stack IPv4 e IPv6](/guide/voip-ipv6).
 
+### Identidade do dispositivo e autenticação do áudio
+
+O worker deriva a chave SRTP de recepção para o dispositivo remoto confirmado
+pela sinalização da chamada. Um dispositivo vinculado que atende, por exemplo
+`:42@lid`, tem prioridade sobre a identidade genérica ou antiga do mesmo
+participante no relay. A identidade específica da oferta recebida também é
+preservada. Isso evita rejeitar áudio como `SRTP auth tag verification failed`
+quando o aparelho principal funciona, mas um dispositivo vinculado não.
+
+A seleção exige a mesma identidade base e domínio; não inventa dispositivos nem
+equivalência PN/LID. Mantém a identidade local de envio, os aliases legados do
+participante, a autenticação SRTP e a rejeição de replay. Não requer ENV nova,
+recuperação das credenciais ou alteração nos apps. O log `voip_diag srtp_key_identity`
+mostra somente identidades e indicadores, nunca as chaves.
+
+Para diagnosticar silêncio apesar de SRTP válido, `voip_diag peer_audio_signaling`
+registra somente codec/taxa anunciados no atendimento. `voip_diag audio_pipeline`
+e o resumo `mediaDiagnostics` mostram contagens TX/RX, amostras, picos de amplitude,
+tamanho total dos pacotes e histograma limitado dos bytes TOC (cabeçalho do codec).
+O log periódico ocorre no primeiro e a cada 100 frames por direção. Não retém
+PCM, payload de voz, gravação ou chave; pacote autenticado não prova fala audível.
+
+No controle de 16/11/2026, WhatsApp Windows nativo falhou enquanto navegador e
+celular do contato de comparação funcionaram. Um decoder no modo errado pode
+aceitar pacotes e produzir silêncio sem erro; TOC, silêncio ou nome do aplicativo
+não são detectores seguros de Opus/MLow. A 4.0.44 mantém a seleção atual de codec
+e não declara esse caso Windows corrigido. Novos diagnósticos/canário permanecem
+pendentes; analisar o executável pode ajudar, mas não substitui validação real.
+
+Essa correção pertence ao plugin no **worker Zapo**, não ao processo SIP/WebRTC
+de telefonia. Um hostpath de teste deve conter apenas seus arquivos CJS/ESM,
+ser somente leitura e ter rollback dos mounts. Carregar o código exige recriar
+o worker em uma janela sem chamadas nem backup/migração em curso, preservando
+volumes, imagem e demais configurações. Atualização pelo Portainer pode remover
+um overlay que não esteja incorporado à definição da stack.
+
+Validar chamadas de entrada e saída com áudio nos dois sentidos, usando o
+aparelho principal, um dispositivo vinculado e mais de um contato. Testes
+criptográficos sintéticos e estado Online não comprovam áudio audível real.
+
 ## Fluxo de chamada
 
 1. A sessão Zapo abre o bridge autenticado após ficar online.
@@ -199,12 +370,46 @@ dispositivo no roteamento ativo. `maxConcurrentCalls` é a capacidade única da
 linha Zapo, compartilhada por locks de entrada (`inbound_call`) e saída
 (`outbound_line`). O encerramento libera somente o lock da própria chamada.
 
-O padrão é 2 e o valor pode ser ajustado entre 2 e 32. Capacidade cheia
-retorna `line_capacity_exhausted`, sem fallback. A variável
+O padrão é 2 e o valor pode ser ajustado entre 2 e 32. Se não houver capacidade
+nas linhas autorizadas disponíveis, retorna `line_capacity_exhausted`. A variável
 `VOIP_MAX_CONCURRENT_CALLS` define a capacidade anunciada pelo worker; mantenha
 o valor igual ou acima do configurado nas linhas.
 
+### Respostas de atendimento repetidas no WebRTC
+
+O serviço VoIP processa uma única vez a admissão e a resposta de mídia de cada
+transação INVITE. Respostas `2xx` duplicadas que chegam durante uma confirmação
+assíncrona aguardam a mesma operação e recebem ACK; não reaplicam SDP nem enviam
+BYE ao diálogo vencedor. Retransmissões depois do atendimento também recebem
+somente ACK. Socket, tag From e CSeq devem corresponder à transação.
+
+A regra não bloqueia outros dispositivos do mesmo ramal: cada registro possui
+sua própria transação e o primeiro atendimento válido continua vencendo.
+Rejeição, cancelamento e respostas realmente tardias continuam encerrando apenas
+a perna correspondente, sem ressuscitar chamadas ou remover uma substituição.
+Não há nova permissão, ENV ou rota de API; codecs, NAT/TURN, SIP/UDP e o motor
+dos apps não mudam. Um CDR atendido não comprova áudio: valide DTLS conectado,
+RTP e voz bidirecional. A correção foi preparada no código do serviço VoIP;
+build/teste local não significa nova imagem, deploy ou homologação dos aparelhos.
+
 ### Seleção manual da linha de saída
+
+Em **Telefonia → Roteamento avançado → Grupos de linhas**, selecione as
+**Linhas disponíveis para saída** e ajuste a lista **Prioridade de saída (sem
+prefixo)** com os botões **↑ / ↓**. A ordem é salva por grupo em
+`outboundPrioritySessionIds` e preservada ao reabrir o formulário, independentemente
+da ordem de cadastro das linhas. Linhas adicionadas entram no fim da prioridade;
+desmarcar uma linha a remove da lista. Somente linhas da empresa selecionada
+participam; mudar a empresa limpa escolhas incompatíveis. Requer acesso
+administrativo à configuração da telefonia.
+
+Sem prefixo, o roteador considera os grupos autorizados do ramal e usa, dentro
+de cada grupo, a primeira linha habilitada, conectada e com capacidade nessa
+ordem. Se a primeira estiver indisponível ou cheia, considera a próxima **antes
+de originar** a chamada. A prioridade não altera as entradas nem significa
+rediscagem automática após falha de uma chamada já iniciada. Havendo vários
+grupos autorizados, a precedência entre grupos continua seguindo a distância
+do grupo do ramal, a ocupação e a ordem de configuração já existentes.
 
 Cada linha pode receber um `outboundAccessPrefix` opcional no cadastro de
 **Linhas Zapo**. O formato aceito é asterisco, de um a seis dígitos e outro
@@ -352,9 +557,76 @@ INVITE, incluindo porta e parâmetros, para cancelar também o toque pendente.
 O upload exige a autorização VoIP e o escopo da empresa já usados no console.
 O worker precisa de ffmpeg e acesso ao arquivo persistido; falhas de decodificação
 geram aviso sem silenciar a chamada original. São decodificados até 300 segundos
-do arquivo. Isso não implementa URA, agente de voz ou transferência assistida.
+do arquivo. Esse fluxo cego não implementa URA ou agente de voz.
 Após atualizar, valide no aparelho tanto a audição durante a espera quanto o
 fim do toque ao desligar no WhatsApp.
+
+#### Flash SIP, espera e transferência com consulta
+
+O código atualizado trata o Flash por re-INVITE SIP/UDP e reproduz o áudio
+configurado do grupo do ramal para a outra ponta, tanto em chamadas WhatsApp
+quanto no coordenador interno SIP/WebRTC. O microfone do ramal em espera fica
+isolado mesmo se faltar arquivo ou ocorrer erro na decodificação. Retomar,
+transferir ou encerrar interrompe a reprodução e invalida resultados tardios.
+Não reinicia o transporte nem a gravação original. Sem áudio configurado,
+a espera fica silenciosa. O FFmpeg continua sujeito ao limite existente de
+300 segundos/20 MiB por arquivo.
+
+No **Intelbras TIP 125i**, use **Conta → Avançado → Flash Event = INVITE**,
+salve e reinicie o telefone sem chamada ativa. DTMF é separado: para G.711,
+INBAND envia os tons como áudio; payload 101 só se aplica a RFC2833, que a
+ponte atual não negocia. SIP INFO para DTMF não é implementado.
+
+Se o INVITE original passou pela MikroTik e o Flash chega diretamente do
+telefone, a central exige Call-ID/tags corretos e autenticação Digest do
+mesmo ramal para autorizar o novo IP. Responde 401 e o telefone precisa reenviar
+o re-INVITE autenticado, com método, Request-URI, realm e nonce válidos.
+Não há liberação automática por IP privado, Via ou Contact. Retransmissões
+exatas não repetem a operação; CSeq antigo/alterado, ofertas concorrentes e
+resultados após BYE não mudam a mídia.
+
+Para consulta, coloque a ligação original em espera, chame outro ramal da
+mesma empresa, converse e conclua pela função de transferência do telefone.
+É necessário **REFER com Replaces** de uma consulta interna já atendida,
+com duas pontas e sem outra transferência pendente. A central verifica as
+duas tags, o dono da consulta e o destino, reaproveita a perna SIP/WebRTC já
+atendida e não disca de novo para o ramal ocupado pela própria consulta.
+Falha de mídia, escopo ou NOTIFY final desfaz os vínculos preparados.
+
+A consulta mantém histórico/gravação próprios, finalizados como
+`consultation_transferred`; seu áudio anterior não é incorporado à gravação
+original. A chamada original mantém seu histórico/gravador após a troca.
+Replaces malformado, consulta encerrada e empresa/ramal inválidos falham
+explicitamente, sem fallback silencioso. Na consulta atendida, mantenha a origem
+ativa até a confirmação transacional. Não há
+conferência, consulta externa ou substituição arbitrária por INVITE/Replaces.
+
+**Melhorias locais de 01/12/2026, ainda não implantadas:** a consulta SIP/UDP
+recebe 183 com SDP e tom RTP até o atendimento real (200 com a mesma tag To).
+É possível solicitar transferência cega por REFER e desligar antes do destino
+atender. REFER/Replaces de consulta ainda chamando, inclusive `early-only`, exige
+dono, duas tags, empresa e destino exatos; cancela a consulta e toca uma tentativa
+nova ligada à chamada original. O telefone deve enviar REFER antes de cancelar
+a consulta. Replaces inválido nunca vira transferência cega.
+
+Sem atendimento no prazo vigente (30 s; native wake usa 5–60 s da empresa), ou
+rejeição de todos os forks, a central tenta retornar à origem **uma vez, por 30 s**,
+mantendo a outra ponta, música configurada e gravação. Origem ocupada/desativada,
+mudança de empresa ou novo timeout encerram a chamada, sem laço ou sequestro de
+outra ligação. Desligar a ponta mantida cancela também o retorno. Na chamada
+WhatsApp, o retorno exige registro SIP/UDP/Web ativo na origem (como o Intelbras);
+não desperta app nativo de origem suspenso. Chamadas internas preservam seu native
+wake existente. O destino nativo da transferência continua suportado.
+
+O backend ViperChat precisa ser atualizado **antes** do VoIP para aceitar a
+[oferta com fonte liberada](/guide/voip-webhooks-contract). Não requer nova build
+Android/iOS. Essas alterações não corrigem a ausência de BYE do iPhone nem
+reduzem a janela de recuperação de rede.
+
+Esses ajustes precisam estar na imagem/serviço implantado. Alterar o código
+local não atualiza produção. Os testes sintéticos não homologam o firmware
+do telefone: após implantar, validar espera audível, consulta ao destino,
+transferência, cancelamento/retomada e encerramento por ambas as pontas.
 
 - `GET /admin/voip/bootstrap`: retorna configuração, linhas Zapo, chamadas,
   reservas, registros SIP/WebRTC, histórico inicial e resumo de armazenamento;

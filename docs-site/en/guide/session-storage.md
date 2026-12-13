@@ -8,6 +8,30 @@ This implementation is being validated in development. Publishing code or
 documentation does not migrate production sessions. A local SQLite file does
 not provide automatic failover to another server.
 
+## Zapo 1.13 and post-quantum keys
+
+The updated checkout pins Zapo **1.13.0**, store-redis **1.4.0** and store-sqlite
+**1.4.0**, retaining Uno's shared Node SQLite connection/writer and cache budget.
+The SDK applies additive migrations `0021` (Kyber prekeys, counter and flag) and
+`0022` (static PQ auth key). Classic data is retained; a package upgrade alone
+does not reset pairing. Migrations run on the owning worker.
+
+Redis → SQLite projection includes one-time and last-resort Kyber keys,
+counter/flag, classic and `lid_pq` sessions, and `serverStaticPqKey`. It reads
+only the captured snapshot, never GETEX/PERSIST on the source, never consumes
+prekeys or rejuvenates expired data. Official stores rebuild derived indexes.
+Incomplete records fail before migration promotion. Source cleanup still needs
+fingerprints, lease/generation and verified backup. Metadata-only Redis metrics
+include the new families without exposing their values.
+
+SQLite backups preserve the new bytes. Manual Redis formats accept
+**1.13.0/1.4.0** and audited legacy pairs (Zapo 1.9.0, 1.11.0, 1.12.0, 1.12.1
+or 1.12.2 with store 1.3.0); other combinations fail closed. New archives are
+not advertised as importable by old images. Once PQ sessions exist, a simple
+image downgrade is not a guaranteed rollback: preserve an intact prior backup
+and verify compatibility without deleting keys or running the account twice.
+No production deployment or session migration happens automatically.
+
 ## Browse and maintain session data
 
 Telephony uses the separate [VoIP backup and restore](/en/guide/voip-backups)
@@ -123,6 +147,21 @@ explicit, stable `UNOAPI_SERVER_NAME`; do not change session ownership or replac
 a volume that already contains databases. If a persistent root already exists,
 keep its corresponding path and mount instead of creating an empty volume.
 Apply the configuration to the worker and check its capability in the panel.
+
+### Upgrade without changing the stored identity
+
+In 4.0.51, an omitted or empty `UNOAPI_SERVER_NAME` uses `server_1`, matching
+the existing routing default. This fixes an older inconsistency: the SQLite
+guard required the explicit ENV while the rest of the process already used
+that default. Upgrading does not require a new ENV. Whitespace/invalid names
+still fail closed. `UNOAPI_STORAGE_WORKER_ID` is optional; when supplied it
+must equal the server name. Do not create a divergent alias to fix connectivity.
+
+The default never adopts a stored owner such as `worker_1` or another name:
+retain that worker's real `UNOAPI_SERVER_NAME` and queue affinity. Explicitly
+configure stable names for multiple workers/servers. Preserve the existing
+SQLite backend, persistent volume and root path. An upgrade does not move DBs,
+rename owners, generate QR or fall back an existing SQLite session to Redis.
 
 Administrator: **Session → Overview → Session storage**:
 
@@ -515,27 +554,103 @@ backup policy.
 
 ### Maintenance and interrupted tasks
 
-The owning worker runs maintenance at startup and every 60 seconds, without
-overlapping cycles. Each eligible SQLite session has a budget of at most 500
-expired rows per pass. Foreign owners, fixtures, locked tasks and active
-jobs/events are skipped. Auth, Signal and other cryptographic keys are outside
+The owning worker starts maintenance after 60 seconds and repeats every 60
+seconds without overlapping cycles. Each eligible SQLite session has a budget
+of at most 500 **examined candidates**, not just deleted rows. Indexed/keyset
+pages are bounded before scope filtering; protected records consume credits too.
+Tables rotate and the coordinator yields to the event loop between sessions;
+clients still connecting/recovering do not compete with pruning. Foreign owners,
+fixtures, locked tasks and active jobs/events are skipped. Auth, Signal and other cryptographic keys are outside
 pruning; tombstones and retention policy remain intact. No automatic `VACUUM`
 runs: freed pages may be reused internally, but this promises neither a smaller
 file nor RAM returned to the operating system.
 
-The same coordinator inspects interrupted transitions and pending journals.
-That reconciliation routine never connects, replays, promotes files or deletes
-source data; resuming and cleaning a migration with a verified backup is the
-separate handoff described above. Reconciliation repairs metadata only when
-identity, generation, files and ownership establish
-a safe result. An unverified Redis source, a promoted file or an ambiguous phase
-remains `recovery_required` with an explicit review action. Failed post-cutover
-source cleanup still requires verified finalization. Panel GET requests only
-read receipts; observing status never starts maintenance or recovery.
+Receipts add `candidateBudget`, `examinedCompatibility`, `examinedNative`,
+`totalExamined` and `candidateBudgetReached`; existing deletion fields remain.
+Local connection/generation cursors advance even without deletion and wrap after
+a pass. Restart repeats work without losing data; large backlogs can require
+many cycles.
+This is not a hard time limit: an individual SQLite operation, lock or fsync
+can still take longer depending on disk conditions. Synthetic tests do not
+measure cold production disk I/O.
+
+The coordinator also inspects interrupted transitions and pending journals.
+Reconciliation never connects, replays, promotes files or deletes source data;
+verified migration handoff/cleanup uses the separate workflow described above.
+Metadata is repaired only when identity, generation, files and ownership prove
+a safe result. Ambiguity remains `recovery_required`. Panel GETs only read
+receipts; they never start maintenance or recovery.
+
+### RPC read concurrency
+
+Group/participant enrichment uses four tasks per request. Remote SQLite reads
+share an admission queue: up to four active per queue/session and 32 per process,
+lowered for smaller `AMQP_RPC_MAX_*` transport limits. Retention is bounded to
+128 requests (64 per queue/session), 32 KiB serialized JSON per entry and 4 MiB
+overall. These are serialized-request bounds, not an RSS ceiling. No new ENV or
+higher transport limit is introduced.
+
+Waiting consumes the original 15-second read deadline. Saturation returns
+`503 session_storage_busy`; expiration returns
+`503 session_storage_request_expired` without publishing work still waiting.
+`compat.get` and `compat.keys` now share read deadlines and in-flight identical
+request coalescing. Group list/details/participants/join-request GETs return
+these failures as `{ "error": "code" }`, never a successful empty list.
+Mutations bypass this queue and are never automatically replayed; uncertain
+results still require checking. A transport configured with only one slot cannot
+reserve another concurrent slot for mutations.
+
+On a group-picture cache miss, normal `groupProfilePicture` reads also use the
+shared admission queue, scoped to that session's incoming queue. Identical
+in-flight requests share one operation. Waiting/caller timeout is bounded to
+15s; already-published work may finish after this deadline or the controller's
+optional 5s wait. It is neither canceled nor replayed. Forced refresh and other
+mutations retain their prior path. An optional picture failure may omit the
+image without failing the entire group list.
 
 ## Backup and recovery
 
 ### Backup memory usage
+
+Session backups are serialized in the owning process: scheduled, manual and
+migration calls share one queue, one session at a time. This neither caps total
+worker RAM nor prevents another worker from backing up its own sessions.
+
+### Backup CPU and responsiveness
+
+The consistent SQLite copy, snapshot `quick_check` and SHA-256 calculation run
+in a helper thread, without heavy SQL on the event loop serving messages,
+calls and heartbeats. SQLite validation of a real restore uses the same
+executor. The file remains on disk: only internal paths, phases, timings and
+the digest cross the thread boundary; no entire database, Redis/S3 credential
+or WhatsApp connection is transferred.
+
+At most one heavy SQLite job runs per owning process, with up to 32 admitted
+jobs including the active one. Compiled helpers have a 64 MiB JS heap budget;
+their private connections use a 1 MiB SQLite cache and disabled mmap. These are
+not caps on native RAM, cgroup usage or Linux file cache, nor a container CPU
+limit. No new service, volume or ENV is required. Helpers do not inherit the
+parent's environment variables or preloads.
+In source mode (development/tests), the TypeScript loader's disk cache is
+disabled to avoid leaving temporary files in the project.
+
+Startup failure, crash, invalid messages or exceeding the 15-minute deadline
+fail closed (`session_storage_unavailable`), with no SQL fallback to the main
+thread. The deadline requests termination; cleanup and the next job wait for
+confirmed exit, including an unfinished native call. A backup receipt is
+published only after complete readback. `SESSION_SQLITE_BACKUP_PHASE` and
+`SESSION_SQLITE_BACKUP_FINISHED` logs report job ID, operation, phases, timings
+and success, without paths or credentials.
+
+Synthetic check: after compiling the runtime, run
+`node scripts/verify-session-backup-responsiveness.cjs 128`. It compares the
+same local steps before/after isolation, measures synthetic heartbeat gaps,
+checks byte/SHA-256 equality and independently reads the resulting SQLite.
+Only artificial 16–256 MiB databases are used, without Redis, S3 or WhatsApp;
+the probe removes its own temporary directory. This does not verify real audio
+or remove the need to monitor production CPU, disk, swap and timeouts.
+
+### Streaming and file cache
 
 The worker snapshots SQLite to disk and reads 256 KiB blocks. Bounded archive
 frames are uploaded through S3 multipart with one 5 MiB part in flight. The
@@ -548,10 +663,30 @@ Upload, readback and restore do not assemble the entire archive in a Node
 buffer. Linux may cache snapshot/temporary-file pages charged to the worker's
 cgroup. Compare process RSS/heap/buffers with `file`/`inactive_file`/`anon`, swap
 and OOM events; total cgroup usage is not heap, and inactive cache is not
-guaranteed free memory. Temporary files are closed and removed on completion
-or failure. Readback verification remains mandatory; source finalization may
-perform another verification before removing Redis keys. No global OS cache
-flush is performed.
+guaranteed free memory. After upload completes, the temporary snapshot is
+removed **before** downloading the object for validation. Streaming readback
+checks the format, metadata, offsets, size and every decoded byte's SHA-256
+against the trusted local manifest. It does not create a second `verified.sqlite`:
+the original snapshot already passed SQLite `quick_check`, and the matching
+digest establishes that the recovered image is identical. Failure prevents
+`ready` and preserves the previous receipt. The `.viperstorage` format is unchanged.
+
+An actual restore still reconstructs the file and runs SQLite `quick_check`
+before accepting it; a matching operator-supplied digest alone is insufficient.
+Migration finalization may still perform another restore/fingerprint check
+before deleting Redis keys. Temporary files are closed and removed on completion
+or failure. No root privileges or global OS cache eviction are required, and
+there is no fixed total-RAM guarantee: snapshotting, live databases and actual
+restores can still warm the kernel's file cache.
+
+Local synthetic comparison: `node scripts/verify-session-backup-cache.cjs 128`.
+It requires the Docker LAB image and compiled volume. It compares `v4.0.43`
+with the local build using an artificial database, isolated HTTP object storage
+and an independent restore in both cases. No real sessions or S3 are used; only
+its own containers/network are removed. The default is 128 MiB (maximum 256 MiB)
+to preserve headroom in shared DEV. Readback and whole-backup peaks are reported
+separately; fixture size or its measured improvement is not a production memory
+guarantee and must not be extrapolated to other database sizes.
 
 ### Through the panel, without a terminal
 
@@ -719,7 +854,8 @@ archives: a manifest is not a public download authorization.
 
 The package includes SQLite, a session-configuration snapshot and,
 for Mobile Primary, the registration/device supplement. It becomes `ready` only
-after S3 readback and verified temporary restore. The configuration copy is
+after validating the SQLite snapshot and confirming through readback that the
+S3 object contains the identical image and metadata. The configuration copy is
 recovery material: offline restore does not reapply tokens, webhooks, owners or
 automatic connection. Media remains in S3; keys required by Mobile Primary or
 other services need separate secure safekeeping, not an obligatory backup key

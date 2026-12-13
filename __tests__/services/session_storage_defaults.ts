@@ -38,6 +38,31 @@ test('new sessions default to SQLite and its dedicated path with a verified volu
   expect(fs.openSync).toHaveBeenCalledWith(expect.stringContaining('.storage-write-probe-'), 'wx', 0o600)
 })
 
+test.each([undefined, ''])('a verified Linux worker mount supports the default server identity without naming ENVs (server=%s)', server => {
+  delete process.env.UNOAPI_SERVER_NAME
+  if (server !== undefined) process.env.UNOAPI_SERVER_NAME = server
+  const value = storageCapability(engine)
+  expect(value).toMatchObject({ sqliteAvailable: true, defaultBackend: 'sqlite',
+    workerIdentity: { valid: true, server: 'server_1', worker: 'server_1' } })
+  expect(value.configurationExample.env).toContain('UNOAPI_SERVER_NAME=server_1')
+  expect(value.configurationExample.env).not.toContain('worker_1')
+  expect(fs.openSync).toHaveBeenCalledWith(expect.stringContaining('.storage-write-probe-'), 'wx', 0o600)
+})
+
+test('a missing server name never adopts a different storage alias or probes its volume', () => {
+  delete process.env.UNOAPI_SERVER_NAME
+  process.env.UNOAPI_STORAGE_WORKER_ID = 'worker_1'
+  expect(storageCapability(engine)).toMatchObject({ sqliteAvailable: false, defaultBackend: 'redis',
+    reason: 'session_storage_worker_identity_ambiguous', workerIdentity: { server: 'server_1', worker: 'worker_1' } })
+  expect(fs.openSync).not.toHaveBeenCalled()
+})
+
+test('whitespace identity is invalid rather than being trimmed into a different routing default', () => {
+  process.env.UNOAPI_SERVER_NAME = ' '
+  expect(storageCapability(engine)).toMatchObject({ sqliteAvailable: false, defaultBackend: 'redis', reason: 'session_storage_server_name_required' })
+  expect(fs.openSync).not.toHaveBeenCalled()
+})
+
 test('legacy mounted volumes retain their root during upgrades, including when a new volume is also present', () => {
   mounts += `\n27 25 8:1 /volumes/legacy ${LEGACY_SESSION_STORAGE_ROOT} rw - ext4 /dev/root rw`
   expect(storageRoot()).toBe(LEGACY_SESSION_STORAGE_ROOT)

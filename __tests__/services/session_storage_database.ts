@@ -66,6 +66,38 @@ test('connection registry is bounded and explicitly releasable', () => {
   closeAllSessionDatabases(); expect(sessionDatabaseConnectionCount()).toBe(0)
 })
 
+test('statement cache reuses only SQL, binds every new parameter and remains bounded across schema changes and close', () => {
+  const c = config(), db = openSessionDatabase(phone, c, { create: true })
+  for (let index = 0; index < 100; index++) {
+    db.putValue('key', String(index))
+    expect(db.getValue('key')?.toString()).toBe(String(index))
+  }
+  expect(db.statementStats().prepared).toBeLessThan(120)
+  for (let index = 0; index < 50; index++) expect(db.get(`SELECT ${index} AS value`)?.value).toBe(index)
+  expect(db.statementStats().cached).toBe(16)
+  db.exec('CREATE TABLE cache_test (id INTEGER PRIMARY KEY, value TEXT)')
+  expect(db.statementStats().cached).toBe(0)
+  db.run('INSERT INTO cache_test VALUES(?,?)', [1,'safe'])
+  expect(db.get('SELECT value FROM cache_test WHERE id=?', [1])?.value).toBe('safe')
+  expect(() => db.run('INSERT INTO cache_test VALUES(?,?)', [1,'must-not-overwrite'])).toThrow()
+  expect(db.get('SELECT value FROM cache_test WHERE id=?', [1])?.value).toBe('safe')
+  closeAllSessionDatabases()
+  expect(db.statementStats().cached).toBe(0)
+  expect(() => db.getValue('key')).toThrow('connection_closed')
+})
+
+test('native statement reuse cannot retain BLOB writes or oversized read bindings', () => {
+  const db = openSessionDatabase(phone, config(), { create: true })
+  db.get('SELECT ? AS value', ['small'])
+  const before = db.statementStats().cached
+  expect(db.get('SELECT length(?) AS n', [Buffer.alloc(1024 * 1024)])?.n).toBe(1024 * 1024)
+  expect(db.statementStats().cached).toBe(before)
+  db.putValue('large-write', Buffer.alloc(1024 * 1024))
+  const after = db.statementStats().cached
+  db.putValue('large-write', Buffer.alloc(2 * 1024 * 1024))
+  expect(db.statementStats().cached).toBe(after)
+})
+
 test.each(['3.51.2', '3.50.4', '2.99.99', 'unknown', null])('rejects an engine without the required WAL-reset fix (%s)', value => {
   expect(() => assertSqliteWalSafeVersion(value)).toThrow('session_storage_sqlite_version_unsupported')
 })

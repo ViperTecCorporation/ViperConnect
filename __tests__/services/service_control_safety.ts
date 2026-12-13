@@ -55,3 +55,14 @@ test('native calls, router locks and Zapo calls are all guarded without exposing
   expect(() => voipRestartSafety({ calls: [] }, state, { restoring: true })).toThrow('control_storage_busy')
   expect(() => voipRestartSafety({ calls: [] }, state, {})).toThrow('control_safety_unavailable')
 })
+
+test('internal calls block restart even without registrations; old VoIP remains compatible and unknown state fails closed', () => {
+  const state = { router: { locks: [] }, registrations: { webrtc: [], sipRtp: [] } }
+  const check = (router: unknown) => () => voipRestartSafety({ calls: [] }, { ...state, router }, { restoring: false })
+  expect(check({ locks: [] })).not.toThrow()
+  expect(check({ locks: [], internalCalls: [] })).not.toThrow()
+  expect(check({ locks: [], internalCalls: [{ status: 'active' }] })).toThrow('control_calls_active')
+  expect(check({ locks: [], internalCalls: [{ status: 'ringing' }] })).toThrow('control_calls_active')
+  expect(check({ locks: [], internalCalls: {} })).toThrow('control_safety_unavailable')
+  expect(check({ locks: [], internalCalls: null })).toThrow('control_safety_unavailable')
+})

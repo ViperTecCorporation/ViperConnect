@@ -28,6 +28,65 @@ separa `components` e `historicalComponents`; o histórico por ID continua dispo
 Disponível somente para administrador; credenciais de uma sessão ou usuário
 comum não autorizam a infraestrutura global.
 
+## Armazenamento e RPC
+
+Os detalhes de web/broker/worker incluem **Diagnóstico de armazenamento/RPC**:
+pedidos pendentes, espera mais antiga, recusas por limite, timeouts, consumidores
+de resposta e leituras compartilhadas. As tabelas mostram até oito operações e
+fingerprints SQL. São agregados desde o início do processo, não contadores por
+telefone. Espera inclui transporte/preparo; as médias usam somente observações
+com timestamp válido. Legado sem timestamp mostra **—**, não zero. P95 é
+aproximado por faixas. A cobertura SQL inclui as consultas da Uno, não as
+chamadas internas do SDK. Não há parâmetros, SQL
+textual, conteúdo, credenciais ou varredura de bancos para coletar esses dados.
+O campo opcional `workload` de `/admin/resources` mantém a autorização de admin.
+É preservado na última amostra/índice; não é multiplicado nos rollups dos gráficos.
+
+RPC reutiliza uma fila exclusiva de resposta e um consumidor por conexão do
+processo, correlacionando respostas pelo ID do pedido. As filas de negócio,
+owner, geração e fila de identidade permanecem. Reconexão cria uma substituta;
+respostas atrasadas não reabrem pedidos. Confirmação do broker não prova commit.
+Se o fechamento do canal anterior demorar, os buffers sem confirmação conservam
+a quota e a substituição aguarda a limpeza, sem acumular novos canais.
+
+Limites por processo: `AMQP_RPC_MAX_PENDING=64` (1–4096),
+`AMQP_RPC_MAX_PER_SCOPE=8` (1–512) e
+`AMQP_RPC_MAX_PENDING_BYTES=16777216` (1–268435456). Valor inválido usa o padrão.
+O escopo é fila/sessão; oito posições do teto são reservadas à fila de identidade,
+com no mínimo uma posição comum quando o teto é pequeno. Recusa ocorre antes de
+publicar o pedido. O orçamento conta buffers de pedidos e respostas retidas,
+não todo o heap/RSS nem resultados já entregues ao chamador.
+
+Leituras idênticas simultâneas compartilham a consulta, mas cada chamador recebe
+sua própria decodificação. Não há cache de resultados concluídos, mídia ou
+contatos completos. Mutações invalidam o compartilhamento anterior no processo.
+Permanece o deadline existente de 15s para leituras e o timeout configurado para
+mutações; não se promete consistência transacional entre filas independentes.
+
+Falha de transporte após publicar uma mutação retorna
+`503 session_storage_result_uncertain`: ela pode ainda concluir no owner. Não
+repetir cegamente. Em jobs, o marcador local não-repetível usa o fluxo existente
+de fila `.dead`, preservando o job para reconciliação; não representa cancelamento
+ou rollback da escrita. Recusas anteriores à publicação preservam o erro
+`503 session_storage_worker_unavailable` e não executaram aquela tentativa.
+Devolução explícita do broker por ausência de rota também é indisponibilidade
+conhecida, não uma escrita com resultado incerto.
+Não há exactly-once distribuído ou mudança na idempotência do SDK.
+
+SQLite reutiliza até 16 statements de leitura preparados por conexão Uno, sem
+cache de resultados. O binding nativo retém valores: somente SELECT com até
+16 parâmetros escalares pequenos (texto até 128 bytes, total até 1 KiB) entra
+no cache. Escritas, BLOBs e parâmetros grandes nunca são cacheados. DDL limpa o
+cache; fechar/reabrir libera referências.
+WAL, `synchronous=FULL`, orçamento do page-cache e writer autorizado não mudam.
+Não aumenta prefetch ou cria writers concorrentes. Para operação, recomenda-se
+`UNO_LOG_LEVEL=info`; `debug` deve ser temporário. Instalar código não altera a ENV.
+
+O laboratório sintético está em `scripts/validate-storage-rpc-performance.cjs`:
+RabbitMQ isolado em loopback e SQLite com dados fictícios. Não conecta WhatsApp,
+não copia dados de produção e não comprova a remoção de toda consulta lenta real.
+Aplicação em produção depende de validação/rollback e autorização separados.
+
 ## Como interpretar
 
 - Em container Linux/cgroup v2, a RAM do card é o consumo do cgroup menos

@@ -17,6 +17,7 @@ import { SessionStorageCatalog } from './catalog'
 import { SessionStorageTasks, SessionBackupScheduler } from './tasks'
 import { SessionStorageMigration } from './migration'
 import { sessionBackupPassword as backupPassword, sessionBackupService as backupService, makeSessionBackup as makeBackup, pruneSessionBackups } from './backup_runtime'
+import { sqliteBackupExecutor } from './backup_sqlite_executor'
 import { captureBackupState, backupPrimaryIdentity } from './backup_capture'
 import { backupRetention, sessionBackupsEnabled } from './backup_policy'
 import { STORAGE_OPTIONS } from '../../defaults'
@@ -322,8 +323,11 @@ export async function executeStorageOperation(phone: string, supplied: Config, o
             if (!isDeepStrictEqual(backupPrimaryIdentity(primary.primary), backupPrimaryIdentity(archive.supplement))) throw new SessionStorageError(409, 'session_storage_primary_state_changed')
           }
           const ids = validateLiveIdMappings(db, phone)
-          const check = db.get<any>('PRAGMA quick_check'); db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
-          return { identity, ids: ids && check?.quick_check === 'ok' }
+          // Recheck the prepared file after owner-side identity/ID validation,
+          // without blocking other sessions' heartbeats on another full scan.
+          await sqliteBackupExecutor.run({ operation: 'validate', path })
+          db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+          return { identity, ids }
         } finally { db.close() }
       },
       }, phone, uploaded ? { backupId: uploaded.manifest.id, confirm: true, mode: 'offline' } : args[0], taskId, progress)
@@ -340,6 +344,8 @@ export async function executeStorageOperation(phone: string, supplied: Config, o
     if (operation === 'query.contacts') return queries.contacts(args[0])
     if (operation === 'query.contact') return (await import('./contacts_gateway.js')).queryLocalSessionContact(phone, config, args[0])
     if (operation === 'query.contact-sync') return (await import('./contact_sync_query.js')).queryLocalContactSyncPage(phone, config, args[0])
+    if (operation === 'query.contact-changes') return (await import('./contact_changes_query.js')).queryContactChanges(phone, config, args[0])
+    if (operation === 'query.contact-observation') return (await import('./contact_changes_query.js')).readContactObservation(phone, config, args[0])
     if (operation === 'query.statuses') return (await import('./status_projection.js')).applySqliteStatuses(phone, config, args[0])
     if (operation === 'query.events') return (await import('./status_projection.js')).applySqliteMessageEvent(phone, config, args[0], args[1])
     if (operation === 'query.record') return queries.record(args[0])

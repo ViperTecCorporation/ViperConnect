@@ -8,6 +8,7 @@ import {
   UNOAPI_QUEUE_BIND,
   NOTIFY_FAILED_MESSAGES,
   UNOAPI_QUEUE_NOTIFICATION,
+  UNOAPI_QUEUE_OUTGOING,
   IGNORED_CONNECTIONS_NUMBERS,
   VALIDATE_ROUTING_KEY,
   CONSUMER_TIMEOUT_MS,
@@ -21,28 +22,14 @@ import logger from './services/logger'
 import { version } from '../package.json'
 import { extractDestinyPhone } from './services/transformer'
 import { isTransientInfraError } from './services/error_utils'
-import { v1 as uuid } from 'uuid'
 import { providerFromQueueName, providerQueueName } from './services/providers/provider_queue'
 import { isWebhookCircuitOpenError, webhookRetryCount } from './services/webhook_circuit_breaker'
 import { payloadLogSummary } from './services/payload_log_summary'
 import { publishConfirmed } from './services/amqp_confirmed_publish'
 import { NonRetryableQueueError } from './services/non_retryable_queue_error'
-
-const withTimeout = (millis, error, promise) => {
-  let timeoutPid
-  const timeout = new Promise((_resolve, reject) =>
-    timeoutPid = setTimeout(
-      () => reject(error),
-      millis))
-  return Promise.race([
-    promise,
-    timeout
-  ]).finally(() => {
-    if (timeoutPid) {
-      clearTimeout(timeoutPid)
-    }
-  })
-}
+import { assertQueueOperationActive, observationHeaders, queueObservation, QueueObservation, withQueueDeadline } from './services/queue_delivery_context'
+import { isHistoryQueue } from './services/history_queue_context'
+import { AmqpRpcClient, amqpRpcLimits } from './services/amqp_rpc_client'
 
 export const queueDeadName = (queue: string) => `${queue}.dead`
 export const queueDelayedName = (queue: string) => `${queue}.delayed`
@@ -100,6 +87,7 @@ export type PublishOption = CreateOption & {
   dead: boolean
   maxRetries: number
   countRetries: number
+  observation?: QueueObservation
 }
 
 export interface ConsumeCallback {
@@ -344,6 +332,7 @@ export const amqpPublish = async (
     priority: 0
   },
 ) => {
+  assertQueueOperationActive()
   validateRoutingKey(routingKey)
   const channel = await amqpGetChannel()
   const prefetch = options.prefetch ?? 1
@@ -353,7 +342,7 @@ export const amqpPublish = async (
   await amqpGetExchange(exchange, options.type!, prefetch)
   const { queueMain, queueDead, queueDelayed } = await amqpGetQueue(exchange, queue, routingKey, options)
   const { delay, dead, maxRetries, countRetries } = options
-  const headers: any = {}
+  const headers: any = observationHeaders(options.observation || queueObservation({}, isHistoryQueue() || queue.includes('.history')))
   headers[UNOAPI_X_COUNT_RETRIES] = countRetries
   headers[UNOAPI_X_MAX_RETRIES] = maxRetries
   let queueUsed = queueMain
@@ -380,6 +369,7 @@ export const amqpPublish = async (
   // the worker has not registered its consumer for this session yet.
   const destiny = await bindPublishRoute(channel, exchangeUsed, queueUsed.queue, routingKey)
   const serializedPayload = JSON.stringify(payload)
+  assertQueueOperationActive()
   await publishConfirmed(channel, exchangeUsed, destiny, Buffer.from(serializedPayload), properties)
   logger.debug(
     'Published at exchange %s, with binding key: %s, summary: %s, properties: %s',
@@ -404,18 +394,11 @@ export const amqpRpc = async <T = unknown>(
   },
 ): Promise<T> => {
   validateRoutingKey(routingKey)
-  const channel = await amqpGetChannel()
   const prefetch = options.prefetch ?? 1
   options.prefetch = prefetch
   options.type = options.type || getExchangeType(exchange)
   await amqpGetExchange(exchange, options.type!, prefetch)
   const { queueMain } = await amqpGetQueue(exchange, queue, routingKey, options)
-  const replyQueue = await channel?.assertQueue('', { exclusive: true, autoDelete: true })
-  if (!channel || !replyQueue) {
-    throw new Error('AMQP channel is not available')
-  }
-
-  const correlationId = uuid()
   const timeoutMs = options.timeoutMs ?? CONSUMER_TIMEOUT_MS
   const { delay, dead, maxRetries = UNOAPI_MESSAGE_RETRY_LIMIT, countRetries = 0 } = options
   if (delay || dead) {
@@ -429,65 +412,20 @@ export const amqpRpc = async <T = unknown>(
     persistent: true,
     deliveryMode: 2,
     headers,
-    replyTo: replyQueue.queue,
-    correlationId,
   }
   if (options.priority) {
     properties.priority = options.priority
   }
 
-  return new Promise<T>(async (resolve, reject) => {
-    let consumerTag = ''
-    const timeoutPid = setTimeout(async () => {
-      try {
-        if (consumerTag) await channel.cancel(consumerTag)
-        await channel.deleteQueue(replyQueue.queue)
-      } catch {}
-      reject(new Error(`timeout ${timeoutMs} is exceeded rpc queue: ${queue}, routing key: ${routingKey}`))
-    }, timeoutMs)
-
-    try {
-      const consumer = await channel.consume(replyQueue.queue, async (message) => {
-        if (!message || message.properties.correlationId !== correlationId) return
-        clearTimeout(timeoutPid)
-        try {
-          if (consumerTag) await channel.cancel(consumerTag)
-          await channel.deleteQueue(replyQueue.queue)
-        } catch {}
-        try {
-          const response = JSON.parse(message.content.toString())
-          if (!response?.ok) {
-            const err = new Error(response?.error?.message || 'AMQP RPC failed')
-            ;(err as any).remote = response?.error
-            reject(err)
-            return
-          }
-          resolve(response.result as T)
-        } catch (error) {
-          reject(error)
-        }
-      }, { noAck: true })
-      consumerTag = consumer.consumerTag
-      const destiny = bindingKey(queueMain.queue, routingKey)
-      const serializedPayload = JSON.stringify(payload)
-      channel.publish(exchange, destiny, Buffer.from(serializedPayload), properties)
-      logger.debug(
-        'Published RPC at exchange %s, with binding key: %s, summary: %s, properties: %s',
-        exchange,
-        destiny,
-        JSON.stringify(payloadLogSummary(payload, serializedPayload)),
-        JSON.stringify(properties)
-      )
-    } catch (error) {
-      clearTimeout(timeoutPid)
-      try {
-        if (consumerTag) await channel.cancel(consumerTag)
-        await channel.deleteQueue(replyQueue.queue)
-      } catch {}
-      reject(error)
-    }
-  })
+  const phone = (payload as any)?.phone || routingKey
+  return rpcClient.request<T>({ exchange, routingKey: bindingKey(queueMain.queue, routingKey),
+    content: Buffer.from(JSON.stringify(payload)), properties, timeoutMs,
+    scope: `${queue}:${phone}`, critical: queue.includes('.session-storage.') && queue.endsWith('.identity') })
 }
+
+const rpcClient = new AmqpRpcClient(() => amqpConnect(), amqpRpcLimits())
+export const amqpRpcDiagnostics = () => rpcClient.snapshot()
+export const closeAmqpRpc = () => rpcClient.close()
 
 export const amqpConsume = async (
   exchange: string,
@@ -530,6 +468,7 @@ export const amqpConsume = async (
         const routingKeyLocal = extractRoutingKeyFromBindingKey(payload.fields.routingKey)
         const data = JSON.parse(content)
         const headers = payload.properties.headers || {}
+        const observation = queueObservation(headers, queue.includes('.history'), Date.now(), false)
         const maxRetries = parseInt(headers[UNOAPI_X_MAX_RETRIES] || UNOAPI_MESSAGE_RETRY_LIMIT)
         const countRetries = parseInt(headers[UNOAPI_X_COUNT_RETRIES] || '0') + 1
         const isRpc = !!(payload.properties.replyTo && payload.properties.correlationId)
@@ -545,8 +484,9 @@ export const amqpConsume = async (
           ) {
             logger.info(`Ignore messages to ${extractDestinyPhone((data as any).payload, false)}`)
           } else {
-            const timeoutError = `timeout ${CONSUMER_TIMEOUT_MS} is exceeded consume queue: ${queue}, routing key: ${routingKeyLocal}, summary: ${summary}`
-            const result = await withTimeout(CONSUMER_TIMEOUT_MS, timeoutError, callback(routingKeyLocal, data, { countRetries, maxRetries }))
+            const result = await withQueueDeadline(CONSUMER_TIMEOUT_MS, observation,
+              () => callback(routingKeyLocal, data, { countRetries, maxRetries }),
+              queue === UNOAPI_QUEUE_OUTGOING || queue.startsWith(`${UNOAPI_QUEUE_OUTGOING}.`))
             await replyRpc(channel, payload, { ok: true, result })
           }
           logger.debug('Ack message!')
@@ -591,7 +531,7 @@ export const amqpConsume = async (
               )
               logger.info('Sent error to whatsapp!')
             }
-            await amqpPublish(exchange, queue, routingKeyLocal, data, { dead: true, type: normalizedOptions.type })
+            await amqpPublish(exchange, queue, routingKeyLocal, data, { dead: true, type: normalizedOptions.type, observation })
           } else {
             logger.info('Publish retry %s of %s', retryCount, maxRetries)
             let delay = 60000
@@ -612,6 +552,7 @@ export const amqpConsume = async (
               maxRetries,
               countRetries: retryCount,
               type: normalizedOptions.type,
+              observation,
             })
           }
           await channel?.ack(payload)

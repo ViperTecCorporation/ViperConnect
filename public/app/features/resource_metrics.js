@@ -1,9 +1,10 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.43-010277e1';
-import { renderModal } from '../components/modal.js?v=4.0.43-010277e1';
-import { t } from '../core/i18n.js?v=4.0.43-010277e1';
-import { resourceBytes as bytes, resourcePercent as percent, resourceTime as time, renderResourceChart } from './resource_charts.js?v=4.0.43-010277e1';
-import { ResourceControlPanel } from './resource_control.js?v=4.0.43-010277e1';
-import { ResourceLogsPanel } from './resource_logs.js?v=4.0.43-010277e1';
+import { escapeHtml as e } from '../core/html.js?v=4.0.51-ac3f82c0';
+import { renderModal } from '../components/modal.js?v=4.0.51-ac3f82c0';
+import { t } from '../core/i18n.js?v=4.0.51-ac3f82c0';
+import { resourceBytes as bytes, resourcePercent as percent, resourceTime as time, renderResourceChart } from './resource_charts.js?v=4.0.51-ac3f82c0';
+import { ResourceControlPanel } from './resource_control.js?v=4.0.51-ac3f82c0';
+import { ResourceLogsPanel } from './resource_logs.js?v=4.0.51-ac3f82c0';
+import { renderResourceWorkload } from './resource_workload.js?v=4.0.51-ac3f82c0';
 const periods = [['1d', '1 dia'], ['7d', '7 dias'], ['30d', '30 dias'], ['90d', '90 dias'], ['max', 'Máx.']];
 export class ResourceMetricsPanel {
     constructor(api, render) {
@@ -163,6 +164,6 @@ export class ResourceMetricsPanel {
       <div class="resource-charts">${history ? renderResourceChart(history.points, 'ramBytes', t('Memória RAM'), history.resolution) + renderResourceChart(history.points, 'cpuPercent', t('CPU'), history.resolution) + (row?.kind === 'total' ? '' : renderResourceChart(history.points, row?.kind === 'rabbitmq' ? 'diskFreeBytes' : 'diskBytes', row?.kind === 'rabbitmq' ? t('Disco livre') : t('Disco'), history.resolution)) : ''}</div>${details}
       <p class="storage-caption">${t('CPU: 100% = 1 núcleo. Pode ultrapassar 100% ao usar vários núcleos.')}</p>
       <p class="storage-caption">${t('Histórico antigo em JSON privado no S3. Os gráficos preservam média e pico de RAM; não representam RAM exclusiva por sessão.')} <code>${e(this.current?.prefix || '')}</code></p></div>`;
-        return renderModal('resources', row?.name || t('Consumo de recursos'), body, { wide: true }).replace('data-close-modal', 'data-action="resources-close"');
+        return renderModal('resources', row?.name || t('Consumo de recursos'), body + (row?.workload ? renderResourceWorkload(row.workload) : ''), { wide: true }).replace('data-close-modal', 'data-action="resources-close"');
     }
 }

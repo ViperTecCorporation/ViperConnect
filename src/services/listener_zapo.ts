@@ -17,6 +17,7 @@ import {
 import { resolveUnoMessageId } from './message_id_map'
 import { addProviderMessageIds } from './messages/provider_message_identity'
 import { StatusReplyMedia } from './messages/status_reply_media'
+import { persistZapoStickerAudio } from './zapo/zapo_audio_sticker'
 import { sessionContacts } from './session_storage/contacts_gateway'
 import { getPollState, setPollState } from './redis'
 import {
@@ -147,7 +148,8 @@ export class ListenerZapo implements Listener {
     identities.set(unoId, `${message.key.id}`)
     await store.dataStore.setKey(providerId, providerKey)
     await store.dataStore.setKey(unoId, providerKey)
-    await store.dataStore.setMessage(providerKey.remoteJid, { ...normalized, key: providerKey })
+    const { __unoapiMediaBytes: _imageBytes, __unoapiStickerAudioBytes: _audioBytes, __unoapiStickerAudioError: _audioError, ...persistent } = normalized
+    await store.dataStore.setMessage(providerKey.remoteJid, { ...persistent, key: providerKey })
     normalized.key.id = unoId
     await this.mapReferencedIds(store.dataStore, normalized, identities)
     if (isSaveMedia(normalized)) {
@@ -158,6 +160,7 @@ export class ListenerZapo implements Listener {
         throw new Error('zapo_media_bytes_unavailable')
       }
       try { delete normalized.__unoapiMediaBytes } catch {}
+      await persistZapoStickerAudio(phone, normalized, store)
     }
     return normalized
   }

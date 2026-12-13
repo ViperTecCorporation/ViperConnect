@@ -1,14 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, mkdtemp, open, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
-import { isDeepStrictEqual } from 'node:util'
-import { backupArchiveReadable, decodeBackupStream, encodeBackupStream, type BackupProtection } from './backup_stream'
+import { backupArchiveReadable, encodeBackupStream, type BackupProtection } from './backup_stream'
+import { readSqliteBackupArchive, SQLITE_BACKUP_CHUNK_BYTES } from './backup_reader'
 import { SessionStorageDescriptor, SessionStorageError, validateSessionPhone, validateStorageDescriptor } from './types'
-import { requireSafeSqliteEngine } from './sqlite_engine'
-import { assertSqliteWalSafeVersion } from './sqlite_safety'
+import { sqliteBackupExecutor } from './backup_sqlite_executor'
 
 export interface SqliteBackupManifest {
   id: string; version: 1; phone: string; storageId: string; generation: number
@@ -26,7 +25,6 @@ export interface SessionBackupIndex {
   get(id: string): Promise<SqliteBackupManifest | undefined>
 }
 
-const CHUNK = 256 * 1024
 const MAX_RESTORE_BYTES = 16 * 1024 * 1024 * 1024
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -34,20 +32,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export async function snapshotSqlite(source: string, destination: string) {
   if (resolve(source) === resolve(destination) || (await lstat(source)).isSymbolicLink()) throw new SessionStorageError(409, 'session_storage_snapshot_source_invalid')
   if (!await stat(source).then(value => value.isFile())) throw new SessionStorageError(409, 'session_storage_snapshot_source_invalid')
-  const sqlite = requireSafeSqliteEngine()
   const reservation = await open(destination, 'wx', 0o600); await reservation.close()
   try {
-    const db = new sqlite.DatabaseSync(source, { readOnly: true, timeout: 5000 })
-    try { assertSqliteWalSafeVersion(db.prepare('SELECT sqlite_version() AS version').get()?.version); await sqlite.backup(db, destination, { rate: 100 }) } finally { db.close() }
-    const check = new sqlite.DatabaseSync(destination, { readOnly: true })
-    try { if (check.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new SessionStorageError(409, 'session_storage_snapshot_invalid') } finally { check.close() }
+    const result = await sqliteBackupExecutor.run({ operation: 'snapshot', source: resolve(source), path: resolve(destination) })
+    return result.digest!
   } catch (error) { await rm(destination, { force: true }); throw error }
-}
-
-async function fileDigest(path: string) {
-  const hash = createHash('sha256'); let bytes = 0
-  for await (const data of createReadStream(path)) { hash.update(data); bytes += data.length }
-  return { bytes, sha256: hash.digest('hex') }
 }
 
 async function temporary<T>(action: (directory: string) => Promise<T>) {
@@ -67,28 +56,26 @@ export class SessionSqliteBackups {
     if (input.kind === 'mobile-primary' && !input.supplement?.registration) throw new SessionStorageError(409, 'session_storage_mobile_registration_required')
     return temporary(async directory => {
       const path = join(directory, 'snapshot.sqlite')
-      await snapshotSqlite(input.path, path)
+      const digest = await snapshotSqlite(input.path, path)
       if (input.validateSnapshot && !await input.validateSnapshot()) throw new SessionStorageError(409, 'session_storage_backup_shared_state_changed')
-      const digest = await fileDigest(path), id = randomUUID()
+      const id = randomUUID()
       const manifest: SqliteBackupManifest = { id, version: 1, phone: input.phone, storageId: input.storage.storageId, generation: input.storage.generation,
         createdAt: new Date().toISOString(), objectKey: `backups/session-storage/${input.phone}/${id}.viperstorage`, ...digest, kind: input.kind || 'linked-session', status: 'ready', protection: 'none' }
       const records = async function* () {
         let offset = 0
-        for await (const chunk of createReadStream(path, { highWaterMark: CHUNK })) {
+        for await (const chunk of createReadStream(path, { highWaterMark: SQLITE_BACKUP_CHUNK_BYTES })) {
           yield { offset, data: chunk.toString('base64') }; offset += chunk.length
         }
       }
       const archive = encodeBackupStream({ kind: 'sqlite-session', version: 1, manifest, supplement: input.supplement || {} }, records())
       const stream = backupArchiveReadable(archive)
       try { await this.objects.save(manifest.objectKey, stream) } finally { stream.destroy(); await archive.return(undefined) }
-      // A completed PUT is not proof of a readable, intact snapshot. Read the
-      // uploaded object back through the same offline restore verifier before
-      // publishing any ready index or replacing the last successful receipt.
-      const verifier = new SessionSqliteBackups(this.objects, {
-        put: async () => undefined,
-        get: async id => id === manifest.id ? manifest : undefined,
-      })
-      await verifier.restore({ phone: input.phone, backupId: manifest.id, password: input.password, stagedPath: join(directory, 'verified.sqlite') })
+      // Upload finished and snapshotSqlite already checked this exact database.
+      // Release its file/cache before readback, then verify every downloaded
+      // decoded byte against the trusted local digest without another disk copy.
+      // Failed readback never publishes ready or replaces an earlier receipt.
+      await rm(path)
+      await readSqliteBackupArchive(this.objects, manifest, input.password)
       await this.index.put(manifest)
       return manifest
     })
@@ -112,45 +99,22 @@ export class SessionSqliteBackups {
     if (!Number.isSafeInteger(expected.bytes) || expected.bytes <= 0 || expected.bytes > MAX_RESTORE_BYTES || !/^[a-f0-9]{64}$/.test(expected.sha256)
       || expected.protection !== undefined && !['none', 'aes-256-gcm'].includes(expected.protection)) throw new SessionStorageError(409, 'session_storage_backup_invalid')
     const file = await open(input.stagedPath, 'wx', 0o600)
-    let source: Readable | undefined
-    let frames: ReturnType<typeof decodeBackupStream> | undefined
-    let complete = false, bytes = 0, meta: any
-    const hash = createHash('sha256')
+    let complete = false
     try {
-      source = await this.objects.open(expected.objectKey); frames = decodeBackupStream(source, input.password)
-      for await (const frame of frames) {
-        if (frame.kind === 'meta') {
-          meta = frame.value
-          if (frame.protection !== (expected.protection || 'aes-256-gcm') || meta?.kind !== 'sqlite-session' || meta.version !== 1 || !isDeepStrictEqual(meta.manifest, expected)
-            || !meta.supplement || typeof meta.supplement !== 'object' || Array.isArray(meta.supplement)) throw new SessionStorageError(409, 'session_storage_backup_invalid')
-        } else if (frame.kind === 'records') {
-          if (!meta) throw new SessionStorageError(409, 'session_storage_backup_invalid')
-          for (const record of frame.value) {
-            if (!record || Object.keys(record).sort().join(',') !== 'data,offset' || record.offset !== bytes || typeof record.data !== 'string' || record.data.length > CHUNK * 2) throw new SessionStorageError(409, 'session_storage_backup_invalid')
-            const data = Buffer.from(record.data, 'base64')
-            if (!data.length || data.length > CHUNK || data.toString('base64') !== record.data || bytes + data.length > expected.bytes) throw new SessionStorageError(409, 'session_storage_backup_invalid')
-            let written = 0
-            while (written < data.length) {
-              const step = (await file.write(data, written, data.length - written)).bytesWritten
-              if (step === 0) throw new SessionStorageError(503, 'session_storage_restore_write_failed')
-              written += step
-            }
-            hash.update(data); bytes += data.length
-          }
+      const supplement = await readSqliteBackupArchive(this.objects, expected, input.password, async data => {
+        let written = 0
+        while (written < data.length) {
+          const step = (await file.write(data, written, data.length - written)).bytesWritten
+          if (step === 0) throw new SessionStorageError(503, 'session_storage_restore_write_failed')
+          written += step
         }
-      }
-      if (!meta || bytes !== expected.bytes || hash.digest('hex') !== expected.sha256) throw new SessionStorageError(409, 'session_storage_backup_invalid')
-      if (expected.kind === 'mobile-primary' && !meta.supplement.registration) throw new SessionStorageError(409, 'session_storage_mobile_registration_required')
+      })
       await file.sync(); await file.close()
-      const sqlite = requireSafeSqliteEngine(), db = new sqlite.DatabaseSync(input.stagedPath, { readOnly: true })
-      try {
-        assertSqliteWalSafeVersion(db.prepare('SELECT sqlite_version() AS version').get()?.version)
-        if (db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new SessionStorageError(409, 'session_storage_snapshot_invalid')
-      } finally { db.close() }
+      await sqliteBackupExecutor.run({ operation: 'validate', path: resolve(input.stagedPath) })
       complete = true
-      return { manifest: expected, supplement: meta.supplement as Record<string, unknown>, autoConnect: false as const }
+      return { manifest: expected, supplement, autoConnect: false as const }
     } finally {
-      await file.close().catch(() => {}); source?.destroy(); await frames?.return(undefined)
+      await file.close().catch(() => {})
       if (!complete) await rm(input.stagedPath, { force: true })
     }
   }

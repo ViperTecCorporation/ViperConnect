@@ -1,6 +1,44 @@
 # Transicao incremental Baileys -> Zapo
 
+## Consolidação de liveness 4.0.51
+
+A 4.0.51 incorpora os hostpatches de recuperação inicial, poda SQLite com
+orçamento de candidatos e admissão compartilhada de leituras RPC/fotos. Acrescenta
+hidratação de grupos em lotes com yield, identidade SQLite padrão coerente com
+`server_1` e diagnóstico local do ping Redis, sem atualizar SDK/stores/VoIP ou
+alterar versão Web/PQ. O build valida a origem VoIP imutável e os módulos finais.
+
+Erro de metadata de grupo 403 não é prova de ausência de publicação: o SDK pode
+produzi-lo antes ou depois de um ACK. Nenhum classificador terminal por texto
+foi incorporado. Provas, pendências, observação de produção versus DEV, canário
+e atualização manual estão em
+[continuação da investigação](session-liveness-followup-20261213.md).
+
 ## Recuperacao automatica do transporte
+
+A versão Web passa por `VIPERCONNECT_ZAPO_CONNECTION_POLICY`, cujo padrão é
+`WA_VERSION`, exportado pelo SDK instalado (`zapo-js` 1.13.0 nesta atualização,
+Web `2.3000.1055156383`). Não há uma revisão Web duplicada no ViperConnect:
+atualizar o SDK atualiza o padrão, sem buscar uma versão na rede a cada conexão.
+Web usa `recoverFromClientTooOld=true`: a Zapo busca a revisão atual após 405
+e recupera o mesmo cliente. O ViperConnect retém lease/geração por até 45s,
+autoriza uma conexão SDK por janela e revalida posse/configuração/storage antes
+de qualquer connect. Cancelamento impede fetch atrasado de reabrir o cliente.
+Sem retorno, cleanup normal e backoff mínimo de 60s. A versão inicial segue
+Manager → `ZAPO_WEB_VERSION` do worker → `WA_VERSION` do SDK; recuperação é override de uma
+tentativa, não persistido. Mobile Primary preserva a política anterior e
+`deviceInfo.appVersion`, sem override Web/Android automático. Detalhes PT/EN no guia
+[Como a API funciona](../docs-site/guide/concepts.md#versão-whatsapp-e-reconexão).
+
+Após a retirada da 4.0.49, o guard por instância deduplica também o fetch de
+versão do SDK e impede que o resultado altere o override de um cliente/episódio
+cancelado ou substituído. O hook interno `runClientTooOldRecover` e os setters
+públicos de auth são auditados nos SDKs 1.12.2/1.13.0; ausência de capability
+falha explicitamente com `zapo_sdk_recovery_unsupported_runtime`. Não instala
+um patch de protótipo global. A fábrica consulta a inicialização pendente antes
+do cache, evitando retornar um cliente cujo primeiro `connect()` não terminou.
+Correções apenas em DEV; comparação, provas e limites em
+[incidente 47–49](incident-4.0.47-4.0.49-comparison-20261212.md).
 
 A manutenção manual de criptografia é independente do watchdog: o endpoint
 `POST /{phone}/contacts/recover-crypto` exige `user_id` LID conhecido e
@@ -22,6 +60,50 @@ Contrato e limites: [Contatos](../docs-site/guide/contacts.md#recuperar-criptogr
   nao podem reativar a sessao. Logs: `ZAPO_TRANSPORT_STATE_CHANGED` e
   `ZAPO_TRANSPORT_RECOVERY`. Online nao comprova entrega ponta a ponta.
 - Exige nova imagem/atualizacao do worker; reinicio da imagem antiga nao aplica.
+
+### Correção de tarefas de conexões descartadas (após 4.0.48)
+
+Na 4.0.50, `patch-zapo-inbound-liveness.cjs` é executado depois do patch de
+geração e exige o marcador `VIPER_ZAPO_INBOUND_LIVENESS_V2` nos seis artefatos
+CJS/ESM de WaComms, WaNodeTransport e WaClientFactory. O V1 intermediário nunca
+foi publicado e tem migração local auditada/idempotente para V2. Instalação nova
+também é validada sobre o pacote 1.13.0 pristino; outra versão/fonte falha.
+
+O novo estágio classifica/responde somente IQ result/error correlacionado, sem
+reter um dos oito slots de negócio. Isso resolve a saturação reproduzida por
+notificações PQ e leituras lentas de status. Mantém manutenção aguardada,
+ACKs/criptografia, filtros de stanza e fences Noise/geração. Filas compartilham
+4096 créditos; há um classificador ativo. Probe 256 KiB/saída 2 MiB, cache de
+bytes de stanza 8 MiB. Frames fora desse envelope, inflater customizado ou
+filtros ativos seguem o caminho original, sem garantia nova de prioridade.
+Esse ajuste não é garantia nova de drain de manutenção PQ em migração/backup.
+
+`scripts/patch-zapo-transport.cjs` isola a fila de handlers e o caminho de recibos
+pela sessão Noise/geração de origem na Zapo 1.13.0. O `postinstall` valida ambas
+as distribuições CJS/ESM antes de aplicar; outra versão ou âncora divergente falha.
+O contexto assíncrono só é ativo durante o handler: timers permanentes de
+keepalive não ficam vinculados para sempre à primeira conexão. Não altera chaves,
+certificados, PQ, limites da fila ou política de repetição de envios.
+`check-integrated-runtime.mjs` exige o marcador nos dois formatos da imagem.
+
+O watchdog retém o episódio de falha durante oscilações; apenas 30s contínuos
+online zeram a janela. Observação offline após 60s pode recuperar a sessão pelo
+fluxo de lease/backoff existente, com tentativas espaçadas em pelo menos 60s.
+`ZAPO_TRANSPORT_DIAGNOSTIC` observa eventos SDK exatos mesmo mantendo seu nível
+normal `error`, sem trace ou dados brutos, limitado por evento/sessão/30s.
+Ver [evidência e limites](zapo-transport-generation-dev-validation-20261212.md).
+
+## Atualização 1.13 e persistência PQ
+
+A atualização 1.13.0 usa stores Redis/SQLite 1.4.0 e preserva o plugin VoIP
+`1.0.0-viper.7`. Não habilita `noisePq`: o transporte Noise pós-quântico é
+opt-in no SDK. Signal PQXDH depende das flags do servidor, ML-KEM no runtime
+e dos métodos do store; pode ativar sem uma ENV nova. A migração copia as
+prekeys Kyber, o índice last-resort, contador/flag, sessões `lid_pq` e auth
+`serverStaticPqKey` pelo snapshot imutável, sem consumir chaves nem escrever
+na origem. Os backups manuais identificam o par SDK/store e seguem aceitando
+os pares antigos auditados. Retorno para SDK antigo após uso de PQ não é
+garantido só pela troca da imagem. Ver [validação DEV](zapo-1.13-dev-validation-20261212.md).
 
 ## Perfil QR Business
 
@@ -226,6 +308,22 @@ Ao final, executar a suite completa. Nao reduzir cobertura, nao remover teste Ba
 
 ## Matriz de entrega
 
+Atualização 1.12.2: envelopes `audioStickerMessage`/`lottieStickerMessage` são
+normalizados também pela Uno, com citação, expiração e áudio preservados pelo
+WAProto/AMQP. O áudio aninhado usa download SDK separado (máximo 16 MiB), objeto
+de mídia distinto e o mesmo ID público da mensagem. O webhook não emite uma
+segunda mensagem de áudio. Falhas do componente de áudio são explícitas e não
+descartam a imagem. Contrato e limites, inclusive envio tipado sem montagem
+automática do envelope: [webhooks](../docs-site/guide/webhooks.md#figurinhas-com-áudio).
+`sender_drop` é tratado como indisponível, sem solicitar reenvio no SDK.
+
+Escopo definido pelo usuário em 29/11/2026: figurinhas com áudio são tratadas
+somente na recepção/webhook nesta etapa. **Pendente para implementação futura:**
+envio combinado pela API, com contrato de entrada, montagem do envelope oficial
+e validação real de envio. O campo de saída `sticker.audio` não anuncia uma
+capacidade de envio já implementada. A validação de recebimento real e o player
+do consumidor continuam sendo verificações separadas.
+
 Estados permitidos: `nao iniciado`, `adapter`, `testado`, `documentado`, `concluido`, `sem capability`.
 
 | Dominio | Contrato UnoAPI | Zapo oficial | Estado inicial |
@@ -264,6 +362,17 @@ mesma chave. Quando `resendRequested=false`, inclusive para `kind=bot` ou
 explícito ao webhook.
 
 ### Falhas de envio
+
+No `IncomingJob`, o aceite retornado pela Zapo é registrado/enfileirado antes de
+cache/eco auxiliar. `outgoing_media_completion.ts` faz a cópia por stream, com
+prazo próprio de 60 segundos, sem carregar o documento inteiro em `arrayBuffer`.
+Falhas posteriores retomam recibo/cache/eco com a chave própria persistida, sem
+reenvio, mesmo com `outgoingIdempotency=false`. Um erro explícito do provider
+continua prevalecendo sobre um `ok` concomitante. A ausência/indisponibilidade de
+evidência não equivale a aceite; não há transação distribuída exactly-once.
+Timeout/reset pré-aceite mantém a política AMQP atual. Contrato e limites em
+`docs-site/guide/webhooks.md`; reprodução sintética em
+`scripts/validate-outgoing-post-send.cjs`.
 
 Todas as ações que passam pelo envio comum de mensagens — texto, mídias,
 contatos, interativos, enquete, voto, edição, reação, template e raw — entregam

@@ -6,7 +6,12 @@ on:
       voip_ref:
         description: Ref do código de telefonia incorporado na imagem única
         required: false
-        default: b56747dbbc79a10c76e836c631b51cb63934b11c
+        default: f7b12960dc3dd4b745caf0fe81296aebdfa13679
+      validation_only:
+        description: Validar testes e build integrado sem publicar imagens ou mover aliases
+        required: false
+        default: false
+        type: boolean
   push:
     branches:  [ main develop ]
     tags:
@@ -55,7 +60,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ViperTecCorporation/viperconnect-voip-service
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.voip_ref || 'b56747dbbc79a10c76e836c631b51cb63934b11c' }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.voip_ref || 'f7b12960dc3dd4b745caf0fe81296aebdfa13679' }}
           token: ${{ secrets.VOIP_REPOSITORY_TOKEN || github.token }}
           path: _build/voip-service
 
@@ -74,12 +79,22 @@ jobs:
           cache: npm
           cache-dependency-path: _build/voip-service/package-lock.json
 
+      - name: Install FFmpeg for integrated recording validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Validate exact telephony source
         working-directory: _build/voip-service
+        env:
+          VOIP_TEST_FFMPEG_REQUIRED: "1"
         run: |
           npm ci
           npm run typecheck
           npm test -- --test-concurrency=1 "test/**/*.test.ts"
+
+      - name: Validate immutable integrated build context
+        run: node scripts/check-integrated-build-context.mjs _build/voip-service '${{ steps.voip-source.outputs.sha }}'
 
       - name: Docker meta
         id: meta
@@ -117,7 +132,7 @@ jobs:
           platforms: ${{ env.DOCKER_PLATFORMS }}
           context: .
           file: ./Dockerfile
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.validation_only) }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |

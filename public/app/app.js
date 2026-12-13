@@ -1,44 +1,45 @@
-import { ApiClient, ApiError } from './core/api.js?v=4.0.43-010277e1';
-import { loadAiModels } from './domain/ai_providers.js?v=4.0.43-010277e1';
-import { inferBrazilianDialingDefaults } from './domain/dialing_defaults.js?v=4.0.43-010277e1';
-import { renderContactEditor, saveContactName } from './features/contact_editor.js?v=4.0.43-010277e1';
-import { recoverContactCrypto } from './features/contact_crypto.js?v=4.0.43-010277e1';
-import { MobileCompanionsPanel, formatCompanionCode } from './features/mobile_companions_panel.js?v=4.0.43-010277e1';
-import { digitsOnly, escapeHtml, messageRecipient } from './core/html.js?v=4.0.43-010277e1';
-import { getLocale, normalizeLocale, setLocale, t } from './core/i18n.js?v=4.0.43-010277e1';
-import { SocketBridge } from './core/socket.js?v=4.0.43-010277e1';
-import { renderLayout, renderLogin } from './components/layout.js?v=4.0.43-010277e1';
-import { renderSettings, renderGoogleMapsSettings } from './pages/settings.js?v=4.0.43-010277e1';
-import { updateProfileHours } from './features/profile_hours.js?v=4.0.43-010277e1';
-import { isLegacySession, isSessionStorageFixture, sessionPhone, sessionLabel } from './domain/session.js?v=4.0.43-010277e1';
-import { mergeRedisTreeLevel, redisParentPrefix } from './domain/redis_tree.js?v=4.0.43-010277e1';
-import { shouldRenderBackgroundUpdate } from './domain/render_policy.js?v=4.0.43-010277e1';
-import { OwnProfilePanel } from './features/own_profile.js?v=4.0.43-010277e1';
-import { SessionMessagesPanel } from './features/session_messages.js?v=4.0.43-010277e1';
-import { ContactPictureLoader } from './domain/contact_picture_loader.js?v=4.0.43-010277e1';
-import { sessionConfigPayload } from './features/session_config.js?v=4.0.43-010277e1';
-import { renderConfirmDeregisterModal, renderConnectionModal, renderMessageModal, renderNewSessionModal } from './features/session_modals.js?v=4.0.43-010277e1';
-import { renderWebhookModal, webhookPayload } from './features/webhooks.js?v=4.0.43-010277e1';
-import { renderDashboard } from './pages/dashboard.js?v=4.0.43-010277e1';
-import { renderResourcesPage } from './pages/resources.js?v=4.0.43-010277e1';
-import { DOCUMENTATION_ORIGIN, renderDocumentationPage } from './pages/documentation.js?v=4.0.43-010277e1';
-import { renderSessionPage } from './pages/session.js?v=4.0.43-010277e1';
-import { renderQueuePurgeModal, renderQueuesPage } from './pages/queues.js?v=4.0.43-010277e1';
-import { renderSessionWebhooks, sessionDestinationPayload } from './pages/session_webhooks.js?v=4.0.43-010277e1';
-import { renderWebhookHistory } from './features/webhook_history.js?v=4.0.43-010277e1';
-import { renderRedisDeleteModal, renderRedisEditorModal, renderRedisPage } from './pages/redis.js?v=4.0.43-010277e1';
-import { CONTACT_SEARCH_MIN_LENGTH, filterContacts, filterGroups } from './features/entities.js?v=4.0.43-010277e1';
-import { renderVoipCredentialsModal, renderVoipPage, renderVoipRecordingSettingsModal, renderVoipResourceModal, } from './pages/voip.js?v=4.0.43-010277e1';
-import { icon } from './components/icons.js?v=4.0.43-010277e1';
-import { ManagerPage, managerIdentity } from './features/manager.js?v=4.0.43-010277e1';
-import { MobileDevicesPanel } from './features/mobile_devices.js?v=4.0.43-010277e1';
-import { SessionTransfersPanel, describeSessionBackup } from './features/session_transfers.js?v=4.0.43-010277e1';
-import { SessionStoragePanel } from './features/session_storage.js?v=4.0.43-010277e1';
-import { VoipBackupPanel } from './features/voip_backups.js?v=4.0.43-010277e1';
-import { ResourceMetricsPanel } from './features/resource_metrics.js?v=4.0.43-010277e1';
-import { renderScopedVoip, scopedExtensions, scopedRegistrations, canDisconnectScopedRegistration } from './pages/voip_scoped.js?v=4.0.43-010277e1';
-import { scopedHistoryItems, scopedRecording } from './domain/voip_history.js?v=4.0.43-010277e1';
-import { renderWebhookDiagnostics, replayWebhookPayload } from './features/voip_webhook_diagnostics.js?v=4.0.43-010277e1';
+import { ApiClient, ApiError } from './core/api.js?v=4.0.51-ac3f82c0';
+import { loadAiModels } from './domain/ai_providers.js?v=4.0.51-ac3f82c0';
+import { inferBrazilianDialingDefaults } from './domain/dialing_defaults.js?v=4.0.51-ac3f82c0';
+import { renderContactEditor, saveContactName } from './features/contact_editor.js?v=4.0.51-ac3f82c0';
+import { recoverContactCrypto } from './features/contact_crypto.js?v=4.0.51-ac3f82c0';
+import { MobileCompanionsPanel, formatCompanionCode } from './features/mobile_companions_panel.js?v=4.0.51-ac3f82c0';
+import { digitsOnly, escapeHtml, messageRecipient } from './core/html.js?v=4.0.51-ac3f82c0';
+import { getLocale, normalizeLocale, setLocale, t } from './core/i18n.js?v=4.0.51-ac3f82c0';
+import { SocketBridge } from './core/socket.js?v=4.0.51-ac3f82c0';
+import { renderLayout, renderLogin } from './components/layout.js?v=4.0.51-ac3f82c0';
+import { renderSettings, renderGoogleMapsSettings } from './pages/settings.js?v=4.0.51-ac3f82c0';
+import { updateProfileHours } from './features/profile_hours.js?v=4.0.51-ac3f82c0';
+import { isLegacySession, isSessionStorageFixture, sessionPhone, sessionLabel } from './domain/session.js?v=4.0.51-ac3f82c0';
+import { mergeRedisTreeLevel, redisParentPrefix } from './domain/redis_tree.js?v=4.0.51-ac3f82c0';
+import { shouldRenderBackgroundUpdate } from './domain/render_policy.js?v=4.0.51-ac3f82c0';
+import { OwnProfilePanel } from './features/own_profile.js?v=4.0.51-ac3f82c0';
+import { SessionMessagesPanel } from './features/session_messages.js?v=4.0.51-ac3f82c0';
+import { ContactPictureLoader } from './domain/contact_picture_loader.js?v=4.0.51-ac3f82c0';
+import { sessionConfigPayload } from './features/session_config.js?v=4.0.51-ac3f82c0';
+import { renderConfirmDeregisterModal, renderConnectionModal, renderMessageModal, renderNewSessionModal } from './features/session_modals.js?v=4.0.51-ac3f82c0';
+import { renderWebhookModal, webhookPayload } from './features/webhooks.js?v=4.0.51-ac3f82c0';
+import { renderDashboard } from './pages/dashboard.js?v=4.0.51-ac3f82c0';
+import { renderResourcesPage } from './pages/resources.js?v=4.0.51-ac3f82c0';
+import { DOCUMENTATION_ORIGIN, renderDocumentationPage } from './pages/documentation.js?v=4.0.51-ac3f82c0';
+import { renderSessionPage } from './pages/session.js?v=4.0.51-ac3f82c0';
+import { renderQueuePurgeModal, renderQueuesPage } from './pages/queues.js?v=4.0.51-ac3f82c0';
+import { renderSessionWebhooks, sessionDestinationPayload } from './pages/session_webhooks.js?v=4.0.51-ac3f82c0';
+import { renderWebhookHistory } from './features/webhook_history.js?v=4.0.51-ac3f82c0';
+import { renderRedisDeleteModal, renderRedisEditorModal, renderRedisPage } from './pages/redis.js?v=4.0.51-ac3f82c0';
+import { CONTACT_SEARCH_MIN_LENGTH, filterContacts, filterGroups } from './features/entities.js?v=4.0.51-ac3f82c0';
+import { renderVoipCredentialsModal, renderVoipPage, renderVoipRecordingSettingsModal, renderVoipResourceModal, } from './pages/voip.js?v=4.0.51-ac3f82c0';
+import { icon } from './components/icons.js?v=4.0.51-ac3f82c0';
+import { ManagerPage, managerIdentity } from './features/manager.js?v=4.0.51-ac3f82c0';
+import { MobileDevicesPanel } from './features/mobile_devices.js?v=4.0.51-ac3f82c0';
+import { SessionTransfersPanel, describeSessionBackup } from './features/session_transfers.js?v=4.0.51-ac3f82c0';
+import { SessionStoragePanel } from './features/session_storage.js?v=4.0.51-ac3f82c0';
+import { VoipBackupPanel } from './features/voip_backups.js?v=4.0.51-ac3f82c0';
+import { moveOutboundPriority, outboundPriorityPayload, refreshOutboundPriority } from './features/voip_outbound_priority.js?v=4.0.51-ac3f82c0';
+import { ResourceMetricsPanel } from './features/resource_metrics.js?v=4.0.51-ac3f82c0';
+import { renderScopedVoip, scopedExtensions, scopedRegistrations, canDisconnectScopedRegistration } from './pages/voip_scoped.js?v=4.0.51-ac3f82c0';
+import { scopedHistoryItems, scopedRecording } from './domain/voip_history.js?v=4.0.51-ac3f82c0';
+import { renderWebhookDiagnostics, replayWebhookPayload } from './features/voip_webhook_diagnostics.js?v=4.0.51-ac3f82c0';
 const TOKEN_KEY = 'whatsappApiToken';
 const THEME_KEY = 'viperconnect_theme';
 const SIDEBAR_KEY = 'viperconnect_sidebar_collapsed';
@@ -322,6 +323,10 @@ export class ViperConnectApp {
         if (!actionElement)
             return;
         const action = actionElement.dataset.action || '';
+        if (action === 'move-voip-outbound-line') {
+            moveOutboundPriority(actionElement);
+            return;
+        }
         if (action.startsWith('open-') || ['go-dashboard', 'manage-session'].includes(action))
             this.resources?.logs?.reset();
         if (action === 'open-resources' && this.identity?.role !== 'admin')
@@ -1353,13 +1358,14 @@ export class ViperConnectApp {
         if (resource === 'lineGroups') {
             put('label', 'companyId');
             payload.inboundSessionIds = values('inboundSessionIds');
-            payload.outboundPrioritySessionIds = values('outboundPrioritySessionIds');
+            payload.outboundPrioritySessionIds = outboundPriorityPayload(data);
             payload.targetExtensionGroupIds = values('targetExtensionGroupIds');
         }
         if (resource === 'extensionGroups') {
             put('label', 'companyId');
             const extensionIds = values('extensionIds');
             payload.extensionIds = extensionIds;
+            payload.extensionPermissions = voipGroupPermissionsPayload(data, extensionIds, 'extension');
             payload.extensionDistances = Object.fromEntries(extensionIds.map(extensionId => {
                 const raw = Number(value(`extensionDistance:${extensionId}`));
                 return [extensionId, Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 1];
@@ -1373,11 +1379,12 @@ export class ViperConnectApp {
         }
         if (resource === 'extensions') {
             putEditable('defaultDdi', 'defaultDdd');
-            put('displayName', 'username', 'password', 'companyId', 'type', 'sipEndpointMode');
+            put('displayName', 'dialNumber', 'username', 'password', 'companyId', 'type', 'sipEndpointMode');
             const groupIds = values('extensionGroupIds');
             const extensionId = this.modal?.type === 'voip-resource' && this.modal.resource === 'extensions' ? this.modal.id : value('id');
             const current = (this.voip.extensions || []).find((item) => `${item.id}` === extensionId);
             payload.extensionGroupIds = groupIds;
+            payload.extensionGroupPermissions = voipGroupPermissionsPayload(data, groupIds, 'group');
             payload.extensionGroupDistances = Object.fromEntries(groupIds.map((groupId, index) => {
                 const raw = value(`extensionGroupDistance:${groupId}`);
                 const currentDistance = Number(current?.extensionGroupDistances?.[groupId]);
@@ -1513,12 +1520,16 @@ export class ViperConnectApp {
                 if (empty)
                     empty.hidden = visible > 0;
                 this.refreshVoipMultiSelectLabel(picker);
+                refreshOutboundPriority(picker);
             });
             this.refreshVoipGroupDistanceFields(form);
             return;
         }
         if (input.matches('[data-searchable-multiselect] input[type="checkbox"]')) {
+            if (input.hasAttribute('data-voip-direction'))
+                return;
             this.refreshVoipMultiSelectLabel(input);
+            refreshOutboundPriority(input);
             this.refreshVoipMembershipDistance(input);
             this.refreshVoipGroupDistanceFields(input.closest('form'));
             return;
@@ -1610,7 +1621,7 @@ export class ViperConnectApp {
         const label = dropdown?.querySelector('[data-searchable-dropdown-label]');
         if (!dropdown || !label)
             return;
-        const count = dropdown.querySelectorAll('input[type="checkbox"]:checked').length;
+        const count = dropdown.querySelectorAll('input[type="checkbox"]:checked:not([data-voip-direction])').length;
         label.textContent = count === 0 ? 'Nenhum selecionado' : count === 1 ? '1 selecionado' : `${count} selecionados`;
     }
     refreshVoipMembershipDistance(input) {
@@ -1621,6 +1632,11 @@ export class ViperConnectApp {
             return;
         distance.hidden = !input.checked;
         distanceInput.disabled = !input.checked;
+        const permissions = row.querySelector('[data-voip-permissions]');
+        if (permissions) {
+            permissions.hidden = !input.checked;
+            permissions.querySelectorAll('input').forEach(field => { field.disabled = !input.checked; });
+        }
     }
     refreshVoipGroupDistanceFields(form) {
         form?.querySelectorAll('[data-voip-group-distance]').forEach(field => {
@@ -1632,6 +1648,11 @@ export class ViperConnectApp {
             field.hidden = !visible;
             if (distanceInput)
                 distanceInput.disabled = !visible;
+            const permissions = field.querySelector('[data-voip-permissions]');
+            if (permissions) {
+                permissions.hidden = !visible;
+                permissions.querySelectorAll('input').forEach(input => { input.disabled = !visible; });
+            }
         });
     }
     async loginWithPassword(username, password) {
@@ -2964,4 +2985,5 @@ export class ViperConnectApp {
         this.render();
     }
 }
-import { voipWebhookPayload, syncVoipWebhookFields } from './domain/voip_webhook.js?v=4.0.43-010277e1';
+import { voipWebhookPayload, syncVoipWebhookFields } from './domain/voip_webhook.js?v=4.0.51-ac3f82c0';
+import { voipGroupPermissionsPayload } from './domain/voip_group_permissions.js?v=4.0.51-ac3f82c0';

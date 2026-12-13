@@ -1,4 +1,4 @@
-import { assertRedisManualBackup, installedBackupVersion, isBackupZapoVersion, validateBackupRuntime } from '../../src/services/mobile_primary/backup_compatibility'
+import { assertRedisManualBackup, installedBackupVersion, isBackupZapoVersion, isBackupVersionPair, validateBackupRuntime } from '../../src/services/mobile_primary/backup_compatibility'
 import { validateMobileBackup } from '../../src/services/mobile_primary/backup_manifest'
 import { validateSessionTransfer } from '../../src/services/session_transfer/manifest'
 import { validateStreamMeta } from '../../src/services/session_transfer/stream_restore'
@@ -9,13 +9,33 @@ const records = () => ['', ':noise_pub_key', ':noise_priv_key', ':identity_pub_k
 const mobile = (zapo: string) => ({ version: 2, mode: 'complete', zapo, redisStore: '1.3.0', prefix, createdAt: new Date().toISOString(), device: { phone, name: 'Synthetic', platform: 'android', accountType: 'personal' }, registration: { status: 'registered', canonicalPhone: phone }, records: records() })
 const linked = (zapo: string) => ({ kind: 'linked-session', version: 1, mode: 'complete', zapo, redisStore: '1.3.0', phone, name: 'Synthetic', identityJid: `${phone}:3@s.whatsapp.net`, createdAt: new Date().toISOString(), records: records() })
 
-test('current installed runtime is exactly Zapo 1.11.0/store-redis 1.3.0, independently of accepted archive origins', () => {
-  expect(installedBackupVersion('incompatible')).toBe('1.11.0')
-  expect(validateBackupRuntime('1.11.0', '1.3.0', 'incompatible')).toBe('1.11.0')
-  for (const [zapo, store] of [['1.9.0', '1.3.0'], ['1.10.0', '1.3.0'], ['1.12.0', '1.3.0'], ['1.11.0', '1.4.0'], ['1.11.0', undefined]]) expect(() => validateBackupRuntime(zapo, store, 'incompatible')).toThrow('incompatible')
+test('current installed runtime is exactly Zapo 1.13.0/store-redis 1.4.0, independently of accepted archive origins', () => {
+  expect(installedBackupVersion('incompatible')).toBe('1.13.0')
+  expect(validateBackupRuntime('1.13.0', '1.4.0', 'incompatible')).toBe('1.13.0')
+  for (const [zapo, store] of [['1.9.0', '1.3.0'], ['1.10.0', '1.3.0'], ['1.11.0', '1.3.0'], ['1.12.0', '1.3.0'], ['1.12.1', '1.3.0'], ['1.13.0', '1.3.0'], ['1.12.2', '1.4.0'], ['1.12.2', undefined]]) expect(() => validateBackupRuntime(zapo, store, 'incompatible')).toThrow('incompatible')
 })
 
-test.each(['1.9.0', '1.11.0'])('encrypted manual archives from %s remain readable with complete metadata and strict scopes', async zapo => {
+test('new encrypted archives retain PQ key records in all three contracts, with strict SDK/store pairing', async () => {
+  const extra = [{ key: `signal:kyberprekey:${phone}:9`, dump: 'AP8=' }, { key: `signal:kyberlr:${phone}`, dump: 'AP8=' }, { key: `auth:${phone}:server_static_pq_key`, dump: 'AP8=' }]
+  const mobileValue = { ...mobile('1.13.0'), redisStore: '1.4.0', records: [...records(), ...extra] }
+  const decoded = await decryptMobileBackup(await encryptMobileBackup(mobileValue, 'synthetic-test-password'), 'synthetic-test-password')
+  validateMobileBackup(decoded, prefix); expect(decoded).toEqual(mobileValue)
+  const linkedValue = { ...linked('1.13.0'), redisStore: '1.4.0', records: mobileValue.records }
+  validateSessionTransfer(linkedValue, prefix)
+  const { records: _records, ...meta } = linkedValue
+  validateStreamMeta({ ...meta, version: 2 })
+  expect(isBackupVersionPair('1.13.0', '1.4.0')).toBe(true)
+  expect(isBackupVersionPair('1.12.2', '1.3.0')).toBe(true)
+  for (const value of [{ ...linkedValue, redisStore: '1.3.0' }, { ...linkedValue, zapo: '1.12.2' }]) {
+    expect(isBackupVersionPair(value.zapo, value.redisStore)).toBe(false)
+    expect(() => validateSessionTransfer(value, prefix)).toThrow('session_backup_incompatible')
+    const { records: _ignored, ...invalid } = value
+    expect(() => validateStreamMeta({ ...invalid, version: 2 })).toThrow('session_backup_incompatible')
+  }
+  expect(() => validateMobileBackup({ ...mobileValue, redisStore: '1.3.0' }, prefix)).toThrow('mobile_backup_incompatible')
+})
+
+test.each(['1.9.0', '1.11.0', '1.12.0', '1.12.1', '1.12.2'])('encrypted manual archives from %s remain readable with complete metadata and strict scopes', async zapo => {
   expect(isBackupZapoVersion(zapo)).toBe(true)
   for (const value of [mobile(zapo), linked(zapo)]) {
     const ciphertext = await encryptMobileBackup(value, 'synthetic-password'), decoded = await decryptMobileBackup(ciphertext, 'synthetic-password')
@@ -30,7 +50,7 @@ test.each(['1.9.0', '1.11.0'])('encrypted manual archives from %s remain readabl
 })
 
 test('unknown client versions and changed Redis schemas still fail closed for all three archive contracts', () => {
-  for (const zapo of ['1.8.0', '1.10.0', '1.12.0', undefined]) {
+  for (const zapo of ['1.8.0', '1.10.0', '1.14.0', undefined]) {
     expect(isBackupZapoVersion(zapo)).toBe(false)
     expect(() => validateMobileBackup({ ...mobile('1.11.0'), zapo }, prefix)).toThrow()
     expect(() => validateSessionTransfer({ ...linked('1.11.0'), zapo }, prefix)).toThrow()

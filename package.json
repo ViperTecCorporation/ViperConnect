@@ -1,6 +1,6 @@
 {
   "name": "viperconnect",
-  "version": "4.0.43",
+  "version": "4.0.51",
   "description": "ViperConnect by ViperTec Corporation, based on the original Unoapi Cloud project",
   "repository": {
     "type": "git",
@@ -47,7 +47,7 @@
     "clean:data": "rm -rf ./data/medias/* ./data/sessions/* ./data/stores/*.json",
     "build:docs": "node ./scripts/openapi-to-json.mjs && node ./scripts/openapi-to-postman.mjs",
     "check:baileys-lock": "node ./scripts/check-baileys-lock.mjs",
-    "postinstall": "node ./scripts/patch-zapo-payment-info.cjs"
+    "postinstall": "node ./scripts/patch-zapo-payment-info.cjs && node ./scripts/patch-zapo-transport.cjs && node ./scripts/patch-zapo-inbound-liveness.cjs"
   },
   "devDependencies": {
     "@whiskeysockets/baileys": "git+https://github.com/ViperTecCorporation/Baileys.git#Main",
@@ -87,8 +87,8 @@
     "@google-cloud/text-to-speech": "^6.4.1",
     "@redis/client": "^1.5.14",
     "@sentry/node": "^10.68.0",
-    "@zapo-js/store-redis": "1.3.0",
-    "@zapo-js/store-sqlite": "1.2.0",
+    "@zapo-js/store-redis": "1.4.0",
+    "@zapo-js/store-sqlite": "1.4.0",
     "@vipertec/zapo-voip": "file:vendor/zapo-voip",
     "agent-base": "^7.1.2",
     "@zapo-js/media-utils": "1.0.0",
@@ -122,7 +122,7 @@
     "ws": "^8.21.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "yaml": "^2.8.3",
-    "zapo-js": "1.11.0"
+    "zapo-js": "1.13.0"
   },
   "engines": {
     "node": ">= 24.x"

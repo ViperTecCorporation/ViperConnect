@@ -1922,7 +1922,7 @@
   integrity sha512-WmoN8qaIAo7WTYWbAZuG8PYEhn5fkz7dZrqTBZ7dtt//lL2Gwms1IcnQ5yHqjDfX8Ft5j4YzDM23f87zBfDe9g==
 
 "@vipertec/zapo-voip@file:vendor/zapo-voip":
-  version "1.0.0-viper.6"
+  version "1.0.0-viper.7"
 
 "@wasm-audio-decoders/common@9.0.7":
   version "9.0.7"
@@ -1976,15 +1976,15 @@
   resolved "https://registry.yarnpkg.com/@zapo-js/media-utils/-/media-utils-1.0.0.tgz#2c33c342cce61630ac1f414d1b463750da3d582c"
   integrity sha512-u8IcoLloaP1kKSCgKsmaeEbOLVWHKYsdKOelIn8n9Xa+bFCCVC5XefeZUcksFr3eiB2optUzewlZYjZxNXHmHg==
 
-"@zapo-js/store-redis@1.3.0":
-  version "1.3.0"
-  resolved "https://registry.yarnpkg.com/@zapo-js/store-redis/-/store-redis-1.3.0.tgz#8c09d13f10f1a0542adfc7c99bcf10cadba39bd7"
-  integrity sha512-s4Ep8u1IoTpVKE+kWhJS4Cq31ip3ZbT8pUuCyAq0GPicHqdH4juZxAmT9anoQTcBbzxbRUF8LJTN8hy53VsRlw==
+"@zapo-js/store-redis@1.4.0":
+  version "1.4.0"
+  resolved "https://registry.yarnpkg.com/@zapo-js/store-redis/-/store-redis-1.4.0.tgz#e7cfed4f382f41d78768b187e32dd6619ffe2fd1"
+  integrity sha512-P1SMKP4CK4JC49Quc7XRKpyhuQmT04cZcG2cgyYfk8wqm5sE+s2rVnwjO9CMpumv3POnjVKxiPe1/Tli3x66RQ==
 
-"@zapo-js/store-sqlite@1.2.0":
-  version "1.2.0"
-  resolved "https://registry.yarnpkg.com/@zapo-js/store-sqlite/-/store-sqlite-1.2.0.tgz#2434135cb1f3fb0c9c73f772ac9bc175f4a7cda6"
-  integrity sha512-nO4EazLYMI4wf7jMD4BdIO0+NAVf7TSZ8yC+VubHu4cFi+/u4lQMOQyWaEbi8qNeKUqHJsN2kcQkMJwCo3WTjw==
+"@zapo-js/store-sqlite@1.4.0":
+  version "1.4.0"
+  resolved "https://registry.yarnpkg.com/@zapo-js/store-sqlite/-/store-sqlite-1.4.0.tgz#03d9962e8281796c6bd2a62f4af42eca55aa407a"
+  integrity sha512-7Ya9bUEiA9ocA/AGmC6GfeUkKgcj9LAsyIqiBGWVuws/zxAKACC63XKmp+ErENf5AwBxIneQQhZh/OxgEY8uVg==
 
 accepts@~1.3.4, accepts@~1.3.8:
   version "1.3.8"
@@ -6503,7 +6503,7 @@ yocto-queue@^0.1.0:
   resolved "https://registry.npmjs.org/yocto-queue/-/yocto-queue-0.1.0.tgz"
   integrity sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==
 
-zapo-js@1.11.0:
-  version "1.11.0"
-  resolved "https://registry.yarnpkg.com/zapo-js/-/zapo-js-1.11.0.tgz#abfa7531ad1eb2fdf77b74c8bd900a1f15e593a5"
-  integrity sha512-gkjgChYzbPJoyEhTadGKpUFNS1EhlQLDvYOOZLisF0GHGhhDd2BaSMtLIoJhXQQ/0dhfSpduzrH/hZpXzZZoAQ==
+zapo-js@1.13.0:
+  version "1.13.0"
+  resolved "https://registry.yarnpkg.com/zapo-js/-/zapo-js-1.13.0.tgz#7d6287388c095eebf6152b20ebf4bd398f1895cc"
+  integrity sha512-+F37vo6xp/7vZI2I5bXf3ADk+SSXjpaiFy/ReQrtmEEobpzW0WmeiBmjDbkCraFVnApL1rUIfF6gDi/0C8bi8A==

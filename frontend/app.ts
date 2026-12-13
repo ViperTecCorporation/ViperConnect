@@ -57,6 +57,7 @@ import { MobileDevicesPanel } from './features/mobile_devices.js'
 import { SessionTransfersPanel, describeSessionBackup } from './features/session_transfers.js'
 import { SessionStoragePanel } from './features/session_storage.js'
 import { VoipBackupPanel } from './features/voip_backups.js'
+import { moveOutboundPriority, outboundPriorityPayload, refreshOutboundPriority } from './features/voip_outbound_priority.js'
 import { ResourceMetricsPanel } from './features/resource_metrics.js'
 import type { ManagerIdentity } from './domain/manager_types.js'
 import { renderScopedVoip, scopedExtensions, scopedRegistrations, canDisconnectScopedRegistration } from './pages/voip_scoped.js'
@@ -367,6 +368,10 @@ export class ViperConnectApp {
     if (!actionElement) return
 
     const action = actionElement.dataset.action || ''
+    if (action === 'move-voip-outbound-line') {
+      moveOutboundPriority(actionElement)
+      return
+    }
     if (action.startsWith('open-') || ['go-dashboard', 'manage-session'].includes(action)) this.resources?.logs?.reset()
     if (action === 'open-resources' && this.identity?.role !== 'admin') return
     if (action.startsWith('resources-')) {
@@ -1157,13 +1162,14 @@ export class ViperConnectApp {
     if (resource === 'lineGroups') {
       put('label', 'companyId')
       payload.inboundSessionIds = values('inboundSessionIds')
-      payload.outboundPrioritySessionIds = values('outboundPrioritySessionIds')
+      payload.outboundPrioritySessionIds = outboundPriorityPayload(data)
       payload.targetExtensionGroupIds = values('targetExtensionGroupIds')
     }
     if (resource === 'extensionGroups') {
       put('label', 'companyId')
       const extensionIds = values('extensionIds')
       payload.extensionIds = extensionIds
+      payload.extensionPermissions = voipGroupPermissionsPayload(data, extensionIds, 'extension')
       payload.extensionDistances = Object.fromEntries(extensionIds.map(extensionId => {
         const raw = Number(value(`extensionDistance:${extensionId}`))
         return [extensionId, Number.isFinite(raw) && raw > 0 ? Math.trunc(raw) : 1]
@@ -1177,11 +1183,12 @@ export class ViperConnectApp {
     }
     if (resource === 'extensions') {
       putEditable('defaultDdi', 'defaultDdd')
-      put('displayName', 'username', 'password', 'companyId', 'type', 'sipEndpointMode')
+      put('displayName', 'dialNumber', 'username', 'password', 'companyId', 'type', 'sipEndpointMode')
       const groupIds = values('extensionGroupIds')
       const extensionId = this.modal?.type === 'voip-resource' && this.modal.resource === 'extensions' ? this.modal.id : value('id')
       const current = (this.voip.extensions || []).find((item) => `${item.id}` === extensionId) as any
       payload.extensionGroupIds = groupIds
+      payload.extensionGroupPermissions = voipGroupPermissionsPayload(data, groupIds, 'group')
       payload.extensionGroupDistances = Object.fromEntries(
         groupIds.map((groupId, index) => {
           const raw = value(`extensionGroupDistance:${groupId}`)
@@ -1311,12 +1318,15 @@ export class ViperConnectApp {
         const empty = picker.querySelector<HTMLElement>('[data-voip-options-empty]')
         if (empty) empty.hidden = visible > 0
         this.refreshVoipMultiSelectLabel(picker)
+        refreshOutboundPriority(picker)
       })
       this.refreshVoipGroupDistanceFields(form)
       return
     }
     if (input.matches('[data-searchable-multiselect] input[type="checkbox"]')) {
+      if (input.hasAttribute('data-voip-direction')) return
       this.refreshVoipMultiSelectLabel(input)
+      refreshOutboundPriority(input)
       this.refreshVoipMembershipDistance(input as HTMLInputElement)
       this.refreshVoipGroupDistanceFields(input.closest('form'))
       return
@@ -1391,7 +1401,7 @@ export class ViperConnectApp {
     const dropdown = container.closest<HTMLElement>('[data-searchable-multiselect]')
     const label = dropdown?.querySelector<HTMLElement>('[data-searchable-dropdown-label]')
     if (!dropdown || !label) return
-    const count = dropdown.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked').length
+    const count = dropdown.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked:not([data-voip-direction])').length
     label.textContent = count === 0 ? 'Nenhum selecionado' : count === 1 ? '1 selecionado' : `${count} selecionados`
   }
 
@@ -1402,6 +1412,11 @@ export class ViperConnectApp {
     if (!row || !distance || !distanceInput) return
     distance.hidden = !input.checked
     distanceInput.disabled = !input.checked
+    const permissions = row.querySelector<HTMLElement>('[data-voip-permissions]')
+    if (permissions) {
+      permissions.hidden = !input.checked
+      permissions.querySelectorAll<HTMLInputElement>('input').forEach(field => { field.disabled = !input.checked })
+    }
   }
 
   private refreshVoipGroupDistanceFields(form: Element | null): void {
@@ -1413,6 +1428,11 @@ export class ViperConnectApp {
       const visible = choice?.checked === true
       field.hidden = !visible
       if (distanceInput) distanceInput.disabled = !visible
+      const permissions = field.querySelector<HTMLElement>('[data-voip-permissions]')
+      if (permissions) {
+        permissions.hidden = !visible
+        permissions.querySelectorAll<HTMLInputElement>('input').forEach(input => { input.disabled = !visible })
+      }
     })
   }
 
@@ -2628,3 +2648,4 @@ export class ViperConnectApp {
   }
 }
 import { voipWebhookPayload, syncVoipWebhookFields } from './domain/voip_webhook.js'
+import { voipGroupPermissionsPayload } from './domain/voip_group_permissions.js'

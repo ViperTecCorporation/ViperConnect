@@ -23,6 +23,7 @@ import { beginStorageDrain, finishStorageDrain, observeStorageDrain } from './se
 import { assertSessionConfigRegistered } from './session_storage/connection_registration'
 import { zapoStoreRegistry, type ZapoStoreRegistry } from './zapo/zapo_store_registry'
 import { ZapoGroups } from './zapo/zapo_groups'
+import { syncZapoGroupCache } from './zapo/zapo_group_cache'
 import { ZapoPresenceHeartbeat } from './zapo/zapo_presence_heartbeat'
 import { ZapoTransportWatchdog } from './zapo/zapo_transport_watchdog'
 import { SessionLifecycleObserver } from './session_lifecycle_observer'
@@ -63,6 +64,7 @@ import { decryptZapoPollVoteWithJidFallback } from './zapo/zapo_poll_addon_decry
 import { createZapoProxyOptions } from './zapo/zapo_proxy'
 import { isZapoOwnershipConflict, zapoReconnectDelay } from './zapo/zapo_reconnect_policy'
 import { reviveZapoMediaBinaryFields } from './zapo/zapo_media'
+import { downloadZapoStickerAudio } from './zapo/zapo_audio_sticker'
 import { zapoMediaOptions } from './zapo/zapo_media_processor'
 import { downloadZapoMediaBytes } from './zapo/zapo_media_reupload'
 import { ZapoContactBook } from './zapo/zapo_contact_book'
@@ -79,25 +81,29 @@ import { BoundedTtlSet } from '../utils/bounded_ttl_cache'
 import { createYouTubeLinkPreviewResolverForTransport } from './messages/youtube_link_preview'
 import { zapoOperationDeadline } from './zapo/zapo_operation_deadline'
 import { companionDiagnosticLogger } from './mobile_primary/companion_diagnostic_logger'
+import { transportDiagnosticLogger } from './zapo/zapo_transport_diagnostics'
 import { recordSessionMessageEvent } from './messages/session_message_events'
 import { publishOwnedSqliteConnectionState } from './session_storage/connection_state'
 import { getRedis, clearConnectCount } from './redis'
 import { withZapoWebClientProfile, zapoWebClientDeviceOptions, zapoWebClientProfileLabel } from './zapo/zapo_web_client_profile'
+import { resolveZapoConnectionPolicy } from './zapo/zapo_connection_policy'
+import { guardZapoSdkConnect, ZapoSdkRecovery, type ZapoConnectRunner, type ZapoSdkRecoveryFence } from './zapo/zapo_sdk_recovery'
+import { isRetryableZapoStartupFailure } from './zapo/zapo_startup_recovery'
 
 type VoipCoordinator = ReturnType<ReturnType<typeof voipPlugin>['setup']>
 type ZapoClient = WaClientType & {
   voip: VoipCoordinator
   on(event: 'voip_call_incoming', listener: (call: CallInfo) => void): ZapoClient
 }
-type ClientFactory = (options: ConstructorParameters<typeof ZapoWaClient>[0]) => ZapoClient
+type ClientFactory = (options: ConstructorParameters<typeof ZapoWaClient>[0], runConnect: ZapoConnectRunner, fence: ZapoSdkRecoveryFence) => ZapoClient
 type LeaseFactory = (phone: string) => RedisLease
 
-const defaultClientFactory: ClientFactory = (options) =>
-  new ZapoWaClient(options, observeStorageDrain(companionDiagnosticLogger(
-    new PinoLogger(logger.child({ scope: 'zapo' }), 'error'),
+const defaultClientFactory: ClientFactory = (options, runConnect, fence) =>
+  guardZapoSdkConnect(new ZapoWaClient(options, observeStorageDrain(companionDiagnosticLogger(
+    transportDiagnosticLogger(new PinoLogger(logger.child({ scope: 'zapo' }), 'error'), options.sessionId || ''),
     !!options.companionHost && process.env.MOBILE_PRIMARY_DIAGNOSTICS === 'true',
     options.sessionId || '',
-  ), options.sessionId || '')) as ZapoClient
+  ), options.sessionId || '')) as ZapoClient, runConnect, fence)
 const mediaMessageKeys = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage', 'ptvMessage'] as const
 const ZAPO_HISTORY_DEDUP_MAX_IDS = 100_000
 const ZAPO_HISTORY_DEDUP_TTL_MS = 30 * 24 * 60 * 60 * 1_000
@@ -112,6 +118,9 @@ export class ClientZapo implements Client {
   private profilePictures?: ZapoProfilePictures
   private catalog?: ZapoCatalog
   private connectTask?: Promise<void>
+  private startupAttemptIdentity?: string
+  private startupAttemptHadAuth = false
+  private startupRecovery?: { identity: string; hadAuth: boolean }
   private socketAbort = new AbortController()
   private connected = false
   private stopCompanionWorker?: () => void
@@ -142,6 +151,8 @@ export class ClientZapo implements Client {
   private readonly lifecycleObserver = new SessionLifecycleObserver()
   private readonly transportWatchdog = new ZapoTransportWatchdog()
   private transportRecovery?: Promise<void>
+  private sdkRecovery?: ZapoSdkRecovery
+  private statusWrites: Promise<void> = Promise.resolve()
   private readonly acceptedEvents = new SessionEventBarrier()
   private acceptingEvents = true
 
@@ -202,6 +213,12 @@ export class ClientZapo implements Client {
   }
 
   private async setSessionStatus(status: 'online' | 'offline' | 'disconnected' | 'connecting') {
+    const task = this.statusWrites.catch(() => undefined).then(() => this.persistSessionStatus(status))
+    this.statusWrites = task
+    await task
+  }
+
+  private async persistSessionStatus(status: 'online' | 'offline' | 'disconnected' | 'connecting') {
     if (this.config.useRedis && this.config.sessionStorage?.backend === 'sqlite') {
       if (!this.lease) return
       const redis = await getRedis()
@@ -214,25 +231,11 @@ export class ClientZapo implements Client {
   }
 
   private async syncGroupCache(client: ZapoClient, groupJid?: string) {
-    if (!this.unoStore) return
-    const groups = groupJid ? [await client.group.queryGroupMetadata(groupJid)] : [...(await client.group.queryAllGroups())]
-    await Promise.all(
-      groups.map(async (group: any) => {
-        const jid = `${group?.id || group?.jid || group?.groupJid || ''}`
-        if (jid) await this.unoStore!.dataStore.setGroupMetada(jid, group)
-        await Promise.all(
-          (group?.participants || []).map(async (participant: any) => {
-            const lid = [participant?.lid, participant?.jid, participant?.id]
-              .map((value) => `${value || ''}`.trim())
-              .find((value) => value.endsWith('@lid'))
-            const phoneJid = normalizeZapoPhoneJid(`${participant?.phoneNumber || participant?.phone_number || participant?.pn || ''}`)
-            if (lid && phoneJid) {
-              await this.unoStore?.dataStore.setJidMapping?.(this.phone, phoneJid, lid)
-            }
-          }),
-        )
-      }),
-    )
+    const store = this.unoStore, generation = this.connectionGeneration, identity = sessionLifecycleIdentity(this.config)
+    if (!store) return
+    await syncZapoGroupCache({ client, dataStore: store.dataStore, phone: this.phone, groupJid,
+      active: () => this.socket === client && this.unoStore === store && this.connectionGeneration === generation
+        && this.connected && this.acceptingEvents && !this.intentionalDisconnect && sessionLifecycleIdentity(this.config) === identity })
   }
 
   private async enrichGroupMetadata<T>(message: T): Promise<T> {
@@ -269,8 +272,10 @@ export class ClientZapo implements Client {
   }
 
   private async handleConnectionFailure(client: ZapoClient, error: unknown) {
-    logger.error(error as any, 'Zapo connection failed for %s', this.phone)
     if (this.socket !== client) return
+    if (this.sdkRecovery?.active) return
+    logger.error(error as any, 'Zapo connection failed for %s', this.phone)
+    this.sdkRecovery?.cancel()
     if (this.config.useRedis) this.lifecycleObserver.observe(this.phone, false, {
       reason: 'connection_failed', intentional: this.intentionalDisconnect, reconnect_expected: !this.intentionalDisconnect,
     })
@@ -409,7 +414,8 @@ export class ClientZapo implements Client {
     return request
   }
 
-  private bindEvents(client: ZapoClient, resolvePrompt: () => void, generation: number) {
+  private bindEvents(client: ZapoClient, resolvePrompt: () => void, generation: number, recovery: ZapoSdkRecovery, sdkVersionRecovery: boolean) {
+    let connectionEventRevision = 0
     const isCurrent = () => this.socket === client && this.connectionGeneration === generation && !this.intentionalDisconnect
     const onCurrent = (event: any, handler: (...args: any[]) => any) =>
       client.on(event, (...args: any[]) => {
@@ -466,10 +472,12 @@ export class ClientZapo implements Client {
       ).catch((error) => logger.warn(error as any, 'Could not emit Zapo passkey status for %s', this.phone))
     })
     onCurrent('connection', async (event) => {
+      const revision = ++connectionEventRevision
+      const isCurrentEvent = () => isCurrent() && revision === connectionEventRevision
       if (event.status === 'open') {
         const credentials = client.getCredentials()
         if (credentials) await this.zapoSession?.auth.save(credentials)
-        if (!isCurrent()) return
+        if (!isCurrentEvent()) return
         const registered = clients.get(this.phone)
         if (registered && registered !== this) {
           logger.warn('Discarding duplicate Zapo socket for %s after reconnect race', this.phone)
@@ -479,6 +487,8 @@ export class ClientZapo implements Client {
         }
         clients.set(this.phone, this)
         this.connected = true
+        this.startupRecovery = undefined
+        recovery.complete()
         this.transportWatchdog.start(
           () => client.getState().connected,
           () => isCurrent() && !this.intentionalDisconnect,
@@ -496,6 +506,7 @@ export class ClientZapo implements Client {
         this.voiceBridge?.start()
         this.reconnectAttempts = 0
         await this.setSessionStatus('online')
+        if (!isCurrentEvent()) return
         await this.emitStatus(`Connected with ${this.phone} using Zapo`).catch((error) => {
           logger.warn(error as any, 'Could not emit Zapo connected status for %s', this.phone)
         })
@@ -503,6 +514,9 @@ export class ClientZapo implements Client {
         if (event.isNewLogin) await this.onNewLogin(this.phone)
         return
       }
+      const sdkRecovers = sdkVersionRecovery && event.reason === 'failure_client_too_old' && !event.isLogout
+      if (sdkRecovers && !recovery.begin()) return
+      if (!sdkRecovers) recovery.cancel()
       // Log only the provider's diagnostic fields, never the raw connection event.
       logger.warn({
         phone: this.phone,
@@ -521,12 +535,17 @@ export class ClientZapo implements Client {
         reconnect_expected: !event.isLogout && !this.intentionalDisconnect,
       })
       this.presenceHeartbeat.stop()
+      this.transportWatchdog.stop()
       this.voiceBridge?.stop(event.isLogout ? 'session_unlinked' : 'connection_closed')
       this.pendingPasskey?.reject(new SendError(502, event.isLogout ? 'zapo_passkey_session_unlinked' : 'zapo_passkey_connection_closed'))
       try {
         await this.setSessionStatus(event.isLogout ? 'disconnected' : 'offline')
       } finally {
-        if (this.socket === client && !this.intentionalDisconnect) {
+        if (sdkRecovers && isCurrent()) {
+          // Keep socket, generation and exclusive lease while SDK fetches/reconnects.
+          // The connect gate waits for this offline write before allowing an open.
+          recovery.ready()
+        } else if (this.socket === client && !this.intentionalDisconnect) {
           this.connectionGeneration += 1
           this.socket = undefined
           this.messages = undefined
@@ -537,7 +556,7 @@ export class ClientZapo implements Client {
           this.pairingCodeIssued = false
           this.socketAbort.abort()
           await this.releaseRuntimeOwnership()
-          if (!event.isLogout) this.scheduleReconnect()
+          if (!event.isLogout) this.scheduleReconnect(event.reason === 'failure_client_too_old' ? 60_000 : 0)
         }
       }
     })
@@ -890,15 +909,21 @@ export class ClientZapo implements Client {
     }
   }
 
-  private scheduleReconnect() {
+  private scheduleReconnect(minimumDelayMs = 0) {
     if (this.intentionalDisconnect || this.reconnectTimer) return
     const attempt = this.reconnectAttempts++
-    const delay = zapoReconnectDelay(attempt, this.config.retryRequestDelayMs)
+    const delay = Math.max(minimumDelayMs, zapoReconnectDelay(attempt, this.config.retryRequestDelayMs))
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined
       if (!this.intentionalDisconnect) {
-        void this.connect(2).catch((error) => {
+        void this.connect(2).catch(async (error) => {
           logger.error(error as any, 'Zapo reconnect attempt failed for %s', this.phone)
+          // Cleanup is outside connect(): disconnect awaits its in-flight task.
+          if (this.startupRecovery && !isRetryableZapoStartupFailure(error)) {
+            // A lifecycle fence may now belong to a newer generation. Release
+            // this adapter without publishing offline over that generation.
+            await this.disconnectTransport(undefined, true).catch(() => undefined)
+          }
         })
       }
     }, delay)
@@ -941,6 +966,7 @@ export class ClientZapo implements Client {
   private async handleRuntimeOwnershipLoss(reason: string, error?: unknown) {
     if (!this.lease) return
     this.transportWatchdog.stop()
+    this.sdkRecovery?.cancel()
     this.presenceHeartbeat.stop()
     logger.error(error as any, 'Zapo session ownership lost for %s (%s); disconnecting socket', this.phone, reason)
     if (this.leaseRenewTimer) clearInterval(this.leaseRenewTimer)
@@ -1022,7 +1048,8 @@ export class ClientZapo implements Client {
       return await this.connectTask
     } catch (error) {
       await this.releaseRuntimeOwnership()
-      if (isZapoOwnershipConflict(error) && clients.get(this.phone) === this) {
+      if ((isZapoOwnershipConflict(error) || (this.startupRecovery && isRetryableZapoStartupFailure(error)))
+        && clients.get(this.phone) === this) {
         this.scheduleReconnect()
       }
       throw error
@@ -1031,14 +1058,29 @@ export class ClientZapo implements Client {
     }
   }
 
+  /** Retain only an already scheduled, known transient startup recovery. */
+  retainStartupRecovery(error: unknown) {
+    if (this.intentionalDisconnect || !this.reconnectTimer || !this.startupAttemptIdentity
+      || !isRetryableZapoStartupFailure(error)) return false
+    this.startupRecovery = { identity: this.startupAttemptIdentity, hadAuth: this.startupAttemptHadAuth }
+    return true
+  }
+
+  /** Cached startup recovery must never expose an offline client as ready. */
+  assertStartupRecoveryReady() {
+    if (this.startupRecovery) throw new SendError(503, 'zapo_startup_recovery_pending')
+  }
+
   private async connectInternal() {
     this.intentionalDisconnect = false
     this.acceptingEvents = true
     const preparationGeneration = this.connectionGeneration
-    this.config = await readSessionLifecycleConfig(this.phone, this.getConfig)
+    this.config = await readSessionLifecycleConfig(this.phone, this.getConfig, this.startupRecovery?.identity)
     assertSessionConfigRegistered(this.config)
     if (!this.config.autoConnect) throw new SendError(409, 'session_storage_session_suspended')
     const expectedConfig = sessionLifecycleIdentity(this.config)
+    this.startupAttemptIdentity = expectedConfig
+    this.startupAttemptHadAuth = false
     const checkPreparation = async () => {
       this.config = await readSessionLifecycleConfig(this.phone, this.getConfig, expectedConfig)
       assertSessionConfigRegistered(this.config)
@@ -1065,6 +1107,12 @@ export class ClientZapo implements Client {
     this.pairingCodeIssued = false
     const credentials = await this.zapoSession.auth.load()
     const requiresPairing = !credentials?.meJid
+    if (this.startupRecovery?.hadAuth && requiresPairing) {
+      await checkPreparation()
+      await this.setSessionStatus('offline')
+      throw new SendError(409, 'zapo_startup_recovery_auth_missing')
+    }
+    this.startupAttemptHadAuth = !requiresPairing
     logger.info('Zapo session startup phone=%s mode=%s', this.phone, requiresPairing ? 'fresh-pairing' : 'stored-auth')
     logger.info('Zapo web client profile phone=%s profile=%s user_agent=%s', this.phone, this.config.zapoWebClientProfile, zapoWebClientProfileLabel(this.config.zapoWebClientProfile))
     if (this.config.useRedis) {
@@ -1098,6 +1146,14 @@ export class ClientZapo implements Client {
       companionRuntime = { startCompanionWorker, fence, operations: new MobileCompanionOperations(redis, vault, this.config.mobilePrimaryDraftId) }
     }
     await checkPreparation()
+    const connectionPolicy = resolveZapoConnectionPolicy(!!credentials?.deviceInfo, this.config.zapoWebVersion)
+    logger.info({ phone: this.phone, transport: credentials?.deviceInfo ? 'mobile' : 'web', webVersion: connectionPolicy.version || null, recoveryOwner: connectionPolicy.recoverFromClientTooOld ? 'zapo-405-viperconnect-lifecycle' : 'viperconnect', recoverFromClientTooOld: connectionPolicy.recoverFromClientTooOld }, 'ZAPO_CONNECTION_POLICY')
+    const recovery = new ZapoSdkRecovery(() => {
+      void this.recoverTransport(client, 'client_too_old_recovery_timeout', 60_000).catch(error => {
+        logger.warn(error as any, 'Zapo SDK recovery cleanup failed for %s', this.phone)
+      })
+    })
+    let initialConnect = true
     const client = await withZapoWebClientProfile(this.config.zapoWebClientProfile, async () => this.clientFactory({
       store: zapoStore,
       sessionId: this.phone,
@@ -1105,7 +1161,9 @@ export class ClientZapo implements Client {
       proxy,
       ...(companionHost ? { companionHost } : {}),
       markOnlineOnConnect: !!this.config.mobilePrimaryDraftId || this.config.markOnlineOnConnect,
-      recoverFromClientTooOld: true,
+      // The SDK's version option overrides mobile appVersion too; never feed a
+      // three-part Web revision into a four-part mobile login payload.
+      ...connectionPolicy,
       history: {
         // Zapo hydrates LID mappings, privacy tokens and nctSalt from history
         // even when Uno must not forward historical messages to webhooks.
@@ -1124,10 +1182,30 @@ export class ClientZapo implements Client {
           || this.config.zapoWebClientProfile === 'wa_personal'
           || this.config.zapoWebClientProfile === 'wa_business',
       })],
+    }, async connect => {
+      const first = initialConnect
+      initialConnect = false
+      if (!first) await recovery.claim()
+      const assertCurrent = () => {
+        if (this.socket !== client || this.connectionGeneration !== generation || this.intentionalDisconnect || !this.acceptingEvents) {
+          throw new SendError(409, 'zapo_operation_cancelled')
+        }
+      }
+      assertCurrent()
+      const current = await readSessionLifecycleConfig(this.phone, this.getConfig, expectedConfig)
+      assertSessionConfigRegistered(current)
+      if (!current.autoConnect) throw new SendError(409, 'session_storage_session_suspended')
+      if (current.useRedis && (!this.lease || !await this.lease.renew())) throw new SendError(409, 'session_storage_lease_lost')
+      assertCurrent()
+      return withZapoWebClientProfile(current.zapoWebClientProfile, connect)
+    }, {
+      isCurrent: () => this.socket === client && this.connectionGeneration === generation && !this.intentionalDisconnect && this.acceptingEvents,
+      capture: () => recovery.fence(),
     }))
     try { await checkPreparation() }
     catch (error) { await Promise.resolve(client.disconnect()).catch(() => undefined); throw error }
     const generation = ++this.connectionGeneration
+    this.sdkRecovery = recovery
     const voiceBridgeUrl = resolveZapoVoiceBridgeUrl(VOIP_SERVICE_URL, VOIP_BRIDGE_URL)
     this.voiceBridge =
       voiceBridgeUrl && VOIP_SERVICE_TOKEN
@@ -1171,13 +1249,20 @@ export class ClientZapo implements Client {
     const prompt = new Promise<void>((resolve) => {
       resolvePrompt = () => {
         if (!promptResolved) {
+          // A genuine auth prompt is usable readiness for an unpaired/passkey
+          // session, just as on its original factory initialization.
+          this.startupRecovery = undefined
           promptResolved = true
           resolve()
         }
       }
     })
-    this.bindEvents(client, resolvePrompt, generation)
+    this.bindEvents(client, resolvePrompt, generation, recovery, connectionPolicy.recoverFromClientTooOld)
     const socketConnect = withZapoWebClientProfile(this.config.zapoWebClientProfile, () => client.connect()).catch(async (error) => {
+      if (this.socket === client && recovery.active) {
+        await recovery.wait()
+        if (this.socket === client && this.connected) return
+      }
       await this.handleConnectionFailure(client, error)
       if (!promptResolved) throw error
     })
@@ -1234,11 +1319,13 @@ export class ClientZapo implements Client {
     } finally { finishStorageDrain(this.phone) }
   }
 
-  private async disconnectTransport(recoveryReason?: string) {
+  private async disconnectTransport(recoveryReason?: string, preserveLifecycleStatus = false) {
     this.transportWatchdog.stop()
-    if (this.config.useRedis) this.lifecycleObserver.observe(this.phone, false, { intentional: !recoveryReason, reconnect_expected: !!recoveryReason, ...(recoveryReason ? { reason: recoveryReason } : {}) }, false)
+    this.sdkRecovery?.cancel()
+    if (this.config.useRedis && !preserveLifecycleStatus) this.lifecycleObserver.observe(this.phone, false, { intentional: !recoveryReason, reconnect_expected: !!recoveryReason, ...(recoveryReason ? { reason: recoveryReason } : {}) }, false)
     this.presenceHeartbeat.stop()
     this.intentionalDisconnect = true
+    this.startupRecovery = undefined
     this.socketAbort.abort()
     const pendingConnect = this.connectTask
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
@@ -1267,10 +1354,12 @@ export class ClientZapo implements Client {
       this.decryptedAddonIds.clear()
       this.forwardedHistoryIds.clear()
       await pendingConnect?.catch(() => undefined)
-      clients.delete(this.phone)
-      configs.delete(this.phone)
+      if (!preserveLifecycleStatus || clients.get(this.phone) === this) {
+        clients.delete(this.phone)
+        configs.delete(this.phone)
+      }
       try {
-        await this.setSessionStatus('offline')
+        if (!preserveLifecycleStatus) await this.setSessionStatus('offline')
       } finally {
         await this.releaseRuntimeOwnership()
       }
@@ -1303,7 +1392,7 @@ export class ClientZapo implements Client {
     }
   }
 
-  private async recoverTransport(socket: ZapoClient, reason: string) {
+  private async recoverTransport(socket: ZapoClient, reason: string, minimumDelayMs = 0) {
     if (this.transportRecovery) return this.transportRecovery
     if (this.socket !== socket || this.intentionalDisconnect) return
     logger.warn({ phone: this.phone, reason }, 'ZAPO_TRANSPORT_RECOVERY')
@@ -1315,7 +1404,7 @@ export class ClientZapo implements Client {
       // A manual disconnect/logout while cleanup was pending takes precedence.
       if (this.connectionGeneration !== expectedGeneration) return
       this.intentionalDisconnect = false
-      this.scheduleReconnect()
+      this.scheduleReconnect(minimumDelayMs)
     })()
     this.transportRecovery = task
     try { await task } finally {
@@ -1369,6 +1458,7 @@ export class ClientZapo implements Client {
       retryContext: { key: event?.key || value.key },
     })
     value.__unoapiMediaBytes = Buffer.from(bytes)
+    await downloadZapoStickerAudio(this.phone, value, this.socket.message)
     return enriched
   }
 

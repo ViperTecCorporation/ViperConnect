@@ -88,3 +88,10 @@ test('public errors do not expose exception messages, credentials or SQL', async
   const response = await handleSessionStorageRequest({ phone, generation: 3, operation: 'query.contacts', args: [] })
   expect(response).toEqual({ storageError: 'session_storage_unavailable', status: 503 }); expect(JSON.stringify(response)).not.toContain('credential')
 })
+
+test.each(['query.contact-changes', 'query.contact-observation'])('replication read %s cannot cross a changed generation or owner', async operation => {
+  expect(await handleSessionStorageRequest({ phone, generation: 2, operation, args: [{}] })).toMatchObject({ storageError: 'session_storage_generation_changed', status: 409 })
+  ;(getConfigRedis as jest.Mock).mockResolvedValue({ ...config(), sessionStorage: { ...config().sessionStorage, owner: 'other' } })
+  expect(await handleSessionStorageRequest({ phone, generation: 3, operation, args: [{}] })).toMatchObject({ storageError: 'session_storage_wrong_owner', status: 409 })
+  expect(executeStorageOperation).not.toHaveBeenCalled()
+})

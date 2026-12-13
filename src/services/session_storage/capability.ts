@@ -25,7 +25,10 @@ export const storageRoot = () => {
 
 /** Routing uses server names; a separate, divergent storage-worker alias is not supported. */
 export function storageWorkerIdentity(environment: NodeJS.ProcessEnv = process.env) {
-  const server = environment.UNOAPI_SERVER_NAME, worker = environment.UNOAPI_STORAGE_WORKER_ID
+  // Match defaults.ts/storageOwner(): an omitted or empty server name is the
+  // existing server_1 identity, never an inferred name from a stored session.
+  // Do not trim: whitespace is invalid in the routing default as well.
+  const server = environment.UNOAPI_SERVER_NAME || 'server_1', worker = environment.UNOAPI_STORAGE_WORKER_ID
   const validName = (value: string | undefined): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value)
   if (!validName(server)) return { valid: false, reason: 'session_storage_server_name_required', server: undefined, worker: undefined }
   if (worker && (!validName(worker) || worker !== server)) return { valid: false, reason: 'session_storage_worker_identity_ambiguous', server, worker: validName(worker) ? worker : undefined }
@@ -65,7 +68,7 @@ export function storageCapability(engineProbe = sqliteEngineCapability) {
     defaultBackend: available && requestedDefault === 'sqlite' ? 'sqlite' : 'redis',
     documentation: '/guide/session-storage',
     configurationExample: {
-      env: `UNOAPI_SERVER_NAME=${identity.server || 'worker_1'}\n# UNOAPI_STORAGE_WORKER_ID must be absent or equal to ${identity.server || 'worker_1'}\nSESSION_STORAGE_DEFAULT=sqlite\nSESSION_STORAGE_ROOT=${root}\nSESSION_STORAGE_PERSISTENT=true`,
+      env: `UNOAPI_SERVER_NAME=${identity.server || 'server_1'}\n# UNOAPI_STORAGE_WORKER_ID must be absent or equal to ${identity.server || 'server_1'}\nSESSION_STORAGE_DEFAULT=sqlite\nSESSION_STORAGE_ROOT=${root}\nSESSION_STORAGE_PERSISTENT=true`,
       compose: `services:\n  worker-zapo:\n    volumes:\n      - zapo-sessions:${root}\nvolumes:\n  zapo-sessions: {}`,
     } }
 }

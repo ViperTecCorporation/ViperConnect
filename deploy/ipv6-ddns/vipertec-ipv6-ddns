@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,8 @@ COMPOSE_PATH = pathlib.Path(os.environ.get(
 ))
 BACKUP_DIR = pathlib.Path("/var/backups/vipertec-ipv6-ddns")
 PREFERRED_ROUTE_METRIC = int(os.environ.get("IPV6_PREFERRED_ROUTE_METRIC", "90"))
+DOCKER_EGRESS_SUBNET = os.environ.get("DOCKER_IPV6_EGRESS_SUBNET", "").strip()
+DOCKER_EGRESS_COMMENT = "vipertec-ipv6-ddns:docker-egress"
 HEALTH_TARGETS = (
     "2606:4700:4700::1111",
     "2001:4860:4860::8888",
@@ -109,6 +112,45 @@ def sync_preferred_source(active_provider, active_address):
         f"rota IPv6 preferencial: provedor={active_provider} "
         f"gateway={gateway} src={active_address} metric={PREFERRED_ROUTE_METRIC}"
     )
+
+
+def sync_docker_egress(active_address):
+    # Route preferred-src does not control Docker's IPv6 MASQUERADE source.
+    # Own only one explicitly tagged rule, ahead of Docker's generic rule.
+    if not DOCKER_EGRESS_SUBNET:
+        return False
+    network = ipaddress.ip_network(DOCKER_EGRESS_SUBNET, strict=True)
+    address = ipaddress.ip_address(active_address)
+    if not isinstance(network, ipaddress.IPv6Network) or network.prefixlen < 48 \
+            or not network.subnet_of(ipaddress.ip_network("fc00::/7")):
+        raise RuntimeError("DOCKER_IPV6_EGRESS_SUBNET deve ser uma subnet ULA IPv6 /48 ou mais especifica")
+    if not isinstance(address, ipaddress.IPv6Address) or not address.is_global:
+        raise RuntimeError("egress Docker requer um endereco IPv6 global")
+    base = ["ip6tables", "-w", "5", "-t", "nat"]
+    output = run(base + ["-S", "POSTROUTING"]).stdout
+    rules = [shlex.split(line) for line in output.splitlines() if line.startswith("-A POSTROUTING ")]
+    owned = [rule for rule in rules if DOCKER_EGRESS_COMMENT in rule]
+    if len(owned) > 1:
+        raise RuntimeError("regra de egress Docker duplicada; nenhuma regra foi alterada")
+    old = owned[0] if owned else None
+    if old and (len(old) != 14 or old[2] != "-s" or old[4] != "-o"
+                or old[6:13] != ["-m", "comment", "--comment", DOCKER_EGRESS_COMMENT, "-j", "SNAT", "--to-source"]):
+        raise RuntimeError("regra de egress Docker nao reconhecida; nenhuma regra foi alterada")
+    desired = ["-s", str(network), "-o", INTERFACE, "-m", "comment", "--comment",
+               DOCKER_EGRESS_COMMENT, "-j", "SNAT", "--to-source", str(address)]
+    if old == ["-A", "POSTROUTING"] + desired and rules[0] == old:
+        return False
+    if old == ["-A", "POSTROUTING"] + desired:
+        # Remove only the exact owned rule, never a numeric index that Docker
+        # could change concurrently. Existing conntrack mappings stay intact.
+        run(base + ["-D", "POSTROUTING"] + old[2:])
+        old = None
+    run(base + ["-I", "POSTROUTING", "1"] + desired)
+    if old:
+        run(base + ["-D", "POSTROUTING"] + old[2:])
+    run(base + ["-C", "POSTROUTING"] + desired)
+    log(f"egress Docker IPv6: subnet={network} interface={INTERFACE} src={address}")
+    return True
 
 
 def cloudflare_request(method, path, payload=None):
@@ -236,6 +278,7 @@ def main():
 
     active_address = addresses[active_provider]
     sync_preferred_source(active_provider, active_address)
+    sync_docker_egress(active_address)
     upsert_record(RECORD_MAIN, active_address)
     upsert_record(RECORD_DUAL, active_address)
     upsert_record(RECORD_RUSTDESK, active_address)

@@ -1,12 +1,13 @@
 openapi: 3.0.3
 info:
   title: ViperConnect API
-  version: 4.0.43
+  version: 4.0.51
   description: |
     API ViperConnect para sessões Zapo, com rotas de compatibilidade de payload.
     - Endpoints versionados aceitam prefixos como `v15`, `v22` ou `v25` (ex.: `v25/{phone}/messages`).
     - Suporta envios de texto, mídia (imagem/áudio/documento/vídeo), contatos e mensagens interativas (botões/listas).
     - Respostas recebidas a status próprios de imagem/vídeo incluem context.status com available e mídia recuperada quando possível. O adapter Chatwoot entrega primeiro a mídia sintética e depois a resposta referenciando-a; outros destinos recebem somente a resposta enriquecida. Veja o guia de webhooks para limites e deduplicação.
+    - Leituras remotas SQLite têm admissão limitada e prazo original de 15s incluindo a espera. Saturação usa session_storage_busy; expiração usa session_storage_request_expired, sem publicar uma leitura ainda aguardando. GETs de grupos preservam HTTP 503 e {error: codigo}; não indicam agenda vazia nem desconexão comprovada do worker. Mutações não são repetidas por esse controle.
 servers:
   - url: /
 security:
@@ -1072,7 +1073,7 @@ paths:
       tags: [Manager]
       summary: Suspender e exportar sessão Zapo Redis em segundo plano
       security: [{ AdminToken: [] }]
-      description: 'Administrador autenticado. Fluxo manual Redis: runtime Zapo 1.11.0 e store-redis 1.3.0; restaura arquivos com origem Zapo 1.9.0 ou 1.11.0. SQLite é recusado antes de suspender com session_backup_sqlite_requires_session_storage_endpoint; usar /{version}/{phone}/storage/backups e restores para .viperstorage. Suspende a origem Redis e gera .vipersession criptografado stream-v2 em blocos, disponível por 24 horas. Sem teto global; blocos de até 4 MiB e DUMP base64 até 2000000 caracteres. Não trunca. Falha recupera autoConnect anterior se ainda controlar a configuração; sucesso mantém a origem suspensa.'
+      description: 'Administrador autenticado. Fluxo manual Redis: runtime Zapo 1.13.0 e store-redis 1.4.0; restaura este par e origens Zapo 1.9.0, 1.11.0, 1.12.0, 1.12.1 ou 1.12.2 com store 1.3.0. Pares mistos ou desconhecidos são recusados; arquivos novos preservam chaves PQ e não garantem downgrade. SQLite é recusado antes de suspender com session_backup_sqlite_requires_session_storage_endpoint; usar /{version}/{phone}/storage/backups e restores para .viperstorage. Suspende a origem Redis e gera .vipersession criptografado stream-v2 em blocos, disponível por 24 horas. Sem teto global; blocos de até 4 MiB e DUMP base64 até 2000000 caracteres. Não trunca. Falha recupera autoConnect anterior se ainda controlar a configuração; sucesso mantém a origem suspensa.'
       requestBody:
         $ref: '#/paths/~1manager~1mobile-devices~1{id}~1backup-tasks/post/requestBody'
       responses:
@@ -1314,7 +1315,7 @@ paths:
       tags: [Manager]
       summary: Gerar backup em segundo plano
       security: [{ AdminToken: [] }]
-      description: 'Somente administrador. Exportação manual Redis em .viperdevice; runtime Zapo 1.11.0 e store-redis 1.3.0. SQLite retorna mobile_backup_sqlite_requires_session_storage_endpoint antes de suspender; utilizar o painel Armazenamento da sessão e o formato .viperstorage. Uma tarefa simultânea. Senha apenas em memória; arquivo cifrado disponível por 24 horas. Reinício não retoma automaticamente; após dez minutos aparece interrupted. Mantém o último resultado por dispositivo.'
+      description: 'Somente administrador. Exportação manual Redis em .viperdevice; runtime Zapo 1.13.0 e store-redis 1.4.0, incluindo chaves PQ quando presentes. SQLite retorna mobile_backup_sqlite_requires_session_storage_endpoint antes de suspender; utilizar o painel Armazenamento da sessão e o formato .viperstorage. Uma tarefa simultânea. Senha apenas em memória; arquivo cifrado disponível por 24 horas. Reinício não retoma automaticamente; após dez minutos aparece interrupted. Mantém o último resultado por dispositivo.'
       requestBody:
         required: true
         content:
@@ -1436,7 +1437,7 @@ paths:
     post:
       tags: [Manager]
       summary: Restaurar dispositivo principal a partir de backup criptografado
-      description: 'Somente administrador em qualquer servidor configurado. .viperdevice até 16 MiB; aceita origem Zapo 1.9.0 ou 1.11.0 e store-redis 1.3.0, no runtime Zapo 1.11.0, mesmo prefixo Redis e DUMP compatível. Destino deste formato permanece Redis, mesmo se o padrão de novas sessões for SQLite; não converte nem mistura formatos. Para .viperstorage usar restore de armazenamento da sessão. Recusa cadastro, configuração ou credenciais preexistentes. Reprotege registro com a chave da stack de destino. Restaura autoConnect=true sem webhooks e solicita conexão ao worker após liberar trava. Exige confirmação da origem desligada; não garante validade remota. Falha de publicação informa warning restore_connection_dispatch_failed sem desfazer a restauração.'
+      description: 'Somente administrador em qualquer servidor configurado. .viperdevice até 16 MiB; no runtime Zapo 1.13.0/store-redis 1.4.0 aceita esse par e origens Zapo 1.9.0, 1.11.0, 1.12.0, 1.12.1 ou 1.12.2 com store 1.3.0, mesmo prefixo Redis e DUMP compatível. Pares mistos ou desconhecidos são recusados. Destino deste formato permanece Redis, mesmo se o padrão de novas sessões for SQLite; não converte nem mistura formatos. Para .viperstorage usar restore de armazenamento da sessão. Recusa cadastro, configuração ou credenciais preexistentes. Reprotege registro com a chave da stack de destino. Restaura autoConnect=true sem webhooks e solicita conexão ao worker após liberar trava. Exige confirmação da origem desligada; não garante validade remota. Falha de publicação informa warning restore_connection_dispatch_failed sem desfazer a restauração.'
       security: [{ AdminToken: [] }]
       requestBody:
         required: true
@@ -4994,6 +4995,7 @@ paths:
         - Pix copia e cola (cabeçalho BR Code 000201 seguido do identificador 0014br.gov.bcb.pix) preserva o texto integral e desativa a prévia de toda a mensagem, inclusive links separados. Independente de banco/provedor; não acrescenta https nem consulta URLs do código. Proteção de transporte, não validação de pagamento/beneficiário/CRC; códigos truncados também são preservados.
         - Para publicar Status/Stories, use o modelo específico com `to: status@broadcast`.
         - Mídias preservam o formato Cloud API por `link`. Como extensão ViperConnect, também podem usar `base64` puro ou Data URI; a UnoAPI persiste os bytes antes de enfileirar e nunca encaminha o Base64 ao RabbitMQ ou aos webhooks.
+        - Na Zapo, o recibo de aceite do envio é enfileirado antes do cache auxiliar/eco de mídia. `sent` não comprova entrega ou leitura. A cópia auxiliar usa streaming com prazo próprio de 60 segundos; falhas posteriores retomam confirmação/cache/eco sem novo envio quando a chave própria persistida comprova o aceite, inclusive com outgoingIdempotency desligado. Eventos podem repetir o mesmo ID e exigem deduplicação no consumidor; não há garantia exactly-once nem reparação automática do histórico. Falhas pré-aceite mantêm a política de retry existente.
         - PDFs Oracle Reports legados são detectados e normalizados automaticamente antes do upload ao WhatsApp, tanto por `link` quanto por `base64`. O original permanece intacto; PDFs comuns, criptografados, assinados ou com formulário não são convertidos.
       parameters:
         - $ref: '#/components/parameters/PhonePath'
@@ -5637,6 +5639,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GroupsListResponse'
+        '503':
+          $ref: '#/components/responses/StorageReadUnavailable'
 
   /v15.0/{phone}/groups/{groupId}:
     get:
@@ -5651,6 +5655,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GroupDetailsResponse'
+        '503':
+          $ref: '#/components/responses/StorageReadUnavailable'
         '404':
           description: Grupo não encontrado
           content:
@@ -5709,6 +5715,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GroupParticipantsResponse'
+        '503':
+          $ref: '#/components/responses/StorageReadUnavailable'
         '404':
           description: Grupo não encontrado em cache
           content:
@@ -5863,6 +5871,41 @@ paths:
         '413': { description: Foto acima do limite permitido }
         '415': { description: Objeto não é uma imagem suportada }
 
+  /v15.0/{phone}/groups/{groupId}/join_requests:
+    get:
+      summary: Consultar solicitações pendentes de entrada no grupo
+      description: Requer rotas de grupos Meta-like habilitadas e permissão da sessão. Consulta o provider e enriquece identidades com concorrência limitada; não aprova nem rejeita participantes. Não há fallback silencioso quando o provider não oferece a operação.
+      parameters:
+        - $ref: '#/components/parameters/PhonePath'
+        - $ref: '#/components/parameters/GroupIdPath'
+      responses:
+        '200':
+          description: Solicitações pendentes, preservando LID como user_id quando disponível
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [group_id, join_requests]
+                properties:
+                  group_id: { type: string }
+                  join_requests:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        wa_id: { type: string }
+                        user_id: { type: string }
+                        username: { type: string }
+                        name: { type: string }
+                        requested_at: { type: string }
+        '400': { description: Sessão ou grupo inválido }
+        '401': { description: Token ausente ou inválido }
+        '403': { description: Token sem acesso à sessão }
+        '404': { description: Rotas de grupos Meta-like desabilitadas }
+        '500': { description: Falha de consulta ou capability ausente; não retorna sucesso com lista vazia }
+        '503':
+          $ref: '#/components/responses/StorageReadUnavailable'
+
   /{phone}/contacts:
     get:
       summary: Listar contatos armazenados da sessão Zapo
@@ -5912,6 +5955,127 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ContactsResponse'
+
+  /{phone}/contacts/capabilities:
+    get:
+      tags: [Contatos]
+      operationId: contactSyncCapabilitiesV1
+      summary: Consultar capacidades da replicação de contatos v1
+      description: 'Contrato aditivo. read/delta referem-se às rotas novas, não à listagem antiga. Apenas Zapo com SQLite suporta leitura/delta seguro; Redis anuncia false, sem fallback SCAN. outbound e outbound_cas são sempre false. A resposta informa capacidade de código, não que o worker está online ou a base já inicializada.'
+      security: [{ ApiToken: [] }, { ManagerToken: [] }]
+      parameters: [{ $ref: '#/components/parameters/PhonePath' }]
+      responses:
+        '200':
+          description: Capacidades sem mutação de contatos nem conexão WhatsApp
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactSyncCapabilitiesV1' }
+        '401': { description: Token inválido ou ausente }
+        '403': { description: Sessão fora do escopo do token }
+        '503': { description: Configuração indisponível; não equivale a capacidade ausente }
+
+  /{phone}/contacts/changes:
+    get:
+      tags: [Contatos]
+      operationId: contactSyncChangesV1
+      summary: Sincronizar observações de contatos com cursor durável
+      description: |
+        Zapo + SQLite, no worker dono; não abre socket WhatsApp. Sem cursor,
+        inicia snapshot estável por LID e barreira de sequência local. O cursor
+        devolvido continua em deltas por sequência de commit, não timestamp.
+        Janela fixa durante has_more=true; checkpoint final permite novo polling.
+        Replays são ao menos uma vez. Grave a página localmente antes de confirmar
+        next_cursor. Cursor assinado, por sessão/storage/owner/geração, vence em
+        24h por rodada. Versões substituídas ficam 7 dias; âncoras correntes ficam.
+        Instala journal/índices/triggers e hidrata uma vez na base auxiliar, mas
+        não altera a agenda WhatsApp nem contatos nativos. Sem OFFSET/SCAN/COUNT
+        integral por página. deleted=true é remoção física do cache, não prova
+        de exclusão remota; TTL lógico isolado não emite exclusão. O ERP não deve
+        apagar por ausência/tombstone. Nenhum erro retorna página vazia de sucesso.
+      security: [{ ApiToken: [] }, { ManagerToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PhonePath' }
+        - name: cursor
+          in: query
+          description: Omitir na carga inicial; usar exatamente next_cursor, inclusive após has_more=false. Não interpretar nem editar.
+          schema: { type: string, minLength: 1, maxLength: 2048 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        '200':
+          description: Snapshot/delta de observações; página vazia só é checkpoint válido de base inicializada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactSyncChangesV1' }
+        '400': { description: Query, LID ou cursor inválido/adulterado/de outra sessão }
+        '401': { description: Token inválido ou ausente }
+        '403': { description: Sessão fora do escopo do token }
+        '409': { description: Provider não Zapo, migração/restore em andamento ou RPC de geração/owner antigo }
+        '410': { description: 'contact_sync_cursor_expired ou contact_sync_generation_changed. Refazer carga inicial sem apagar contatos no destino.' }
+        '501': { description: 'contact_sync_requires_sqlite; Redis não fornece este contrato v1' }
+        '503': { description: Worker/schema/base/dado indisponível ou resposta inválida. Não avançar cursor. Prazo RPC de leitura de 15s, sem retry automático. }
+
+  /{phone}/contacts/{user_id}:
+    get:
+      tags: [Contatos]
+      operationId: readContactObservationV1
+      summary: Consultar observação persistida pelo LID exato
+      description: 'Zapo + SQLite. Lê o journal local, sem verificação de rede ou alias de telefone/username. Não comprova existência/freshness atual no WhatsApp. Versão opaca identifica a observação, não é CAS remoto. phone_number mantém a apresentação brasileira; provider_phone_number preserva os dígitos do provider. Nenhuma chamada ao import.'
+      security: [{ ApiToken: [] }, { ManagerToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PhonePath' }
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^\d{1,30}@lid$' }
+      responses:
+        '200':
+          description: Observação encontrada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactSyncReadV1' }
+        '400': { description: LID inválido }
+        '401': { description: Token inválido ou ausente }
+        '403': { description: Sessão fora do escopo do token }
+        '404': { description: contact_sync_not_found; contato ausente ou removido do cache }
+        '409': { description: Provider, owner, geração ou estado de armazenamento incompatível }
+        '501': { description: contact_sync_requires_sqlite }
+        '503': { description: Worker/schema/dado indisponível; nunca objeto vazio de sucesso }
+    patch:
+      tags: [Contatos]
+      operationId: patchContactObservationReservedV1
+      summary: Validar contrato reservado de edição sem CAS remoto
+      description: 'NÃO SUPORTADO na v1: após validar o corpo, retorna 501 contact_sync_outbound_not_supported. expected_version é obrigatório no contrato reservado, mas não é comparado/executado como CAS nem produz efeito. Não chama contacts/import, Zapo, fila ou retry. O SDK atual chat.set(Contact) não oferece expected_version/CAS distribuído; não há confirmação/reconciliação para resultado incerto. Consultar capabilities; não habilitar outbound no ERP.'
+      x-destructive: false
+      security: [{ ApiToken: [] }, { ManagerToken: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/PhonePath' }
+        - name: user_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^\d{1,30}@lid$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_version]
+              anyOf: [{ required: [full_name] }, { required: [phone_number] }]
+              properties:
+                expected_version: { type: string, minLength: 1, maxLength: 2048 }
+                full_name: { type: string, minLength: 1, maxLength: 256 }
+                phone_number: { type: string, pattern: '^\d{7,15}$' }
+            example: { expected_version: opaque-observation-version, full_name: Contato Exemplo }
+      responses:
+        '400': { description: Corpo/LID inválido ou campo desconhecido }
+        '401': { description: Token inválido ou ausente }
+        '403': { description: Sessão fora do escopo do token }
+        '409': { description: contact_sync_requires_zapo }
+        '501': { description: contact_sync_outbound_not_supported; nenhuma mutação foi tentada }
+        '503': { description: Configuração indisponível; nenhuma mutação foi tentada }
 
   /{phone}/contacts/recover-crypto:
     post:
@@ -6812,11 +6976,19 @@ paths:
                 targetExtensionId:
                   type: "string"
                   example: "1002"
+                requestedByExtensionId:
+                  type: "string"
+                  description: "Opcional para chamadas internas: ID ou username do participante que será substituído. Se omitido, substitui o lado que atendeu (ou seu sucessor). Não muda a seleção de origem nas chamadas Zapo."
+                  example: "1001"
             example:
               targetExtensionId: "1002"
       responses:
         "200":
-          description: "Transferência iniciada para o ramal de destino."
+          description: "Transferência iniciada; não confirma atendimento do destino nem substituição já concluída."
+        "400":
+          description: "Destino é participante atual (target_extension_is_source), empresa incompatível (transfer_cross_company_forbidden) ou grupo não permitido."
+        "409":
+          description: "Chamada não ativa, ramal ocupado (extension_busy), destino sem registro (target_extension_not_registered), participante de origem não comprovado (transfer_source_or_company_unverified) ou limite interno atingido (transfer_participant_limit: 100 participantes/ofertas; transfer_request_limit: 64 confirmações REFER na mesma oferta)."
         "401":
           description: "Erro da operação"
           content:
@@ -6875,7 +7047,7 @@ paths:
               example:
                 error: "voip_service_timeout"
       security: [{"AdminToken":[]}]
-      description: "Transferir chamada para outro ramal\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente."
+      description: "Transferência cega de chamada externa Zapo ou interna SIP/WebRTC. Em internos, origem e destino devem estar habilitados na mesma empresa habilitada. Mantém o par original até o destino atender; não é conferência nem transferência assistida. Use o Call-ID SIP original, sem o prefixo internal: do histórico.\n\nAcesso: administrador autenticado (token global da stack ou login Manager com papel admin). Usuários comuns não recebem acesso global. Fluxos legados OAuth/QR/socket permanecem inalterados; não é garantia de isolamento multitenant completo. Atenção: executar altera o estado real. Revise IDs, corpo e impacto antes de enviar; não execute coleções inteiras automaticamente."
       x-destructive: false
 
   /admin/voip/console/{resource}:
@@ -8611,6 +8783,19 @@ paths:
         '503': { description: Token não configurado ou medição indisponível }
 
 components:
+  responses:
+    StorageReadUnavailable:
+      description: Leitura SQLite temporariamente indisponível. session_storage_busy indica admissão saturada; session_storage_request_expired indica que o prazo original de 15 segundos venceu, incluindo espera. session_storage_worker_unavailable indica falha do transporte/worker. Não confirma desconexão nem executa replay de mutações; retry externo de leitura deve ser espaçado.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
+          examples:
+            busy: { value: { error: session_storage_busy } }
+            expired: { value: { error: session_storage_request_expired } }
   securitySchemes:
     ServiceControlToken:
       type: http
@@ -8781,6 +8966,7 @@ components:
         - { $ref: '#/components/schemas/ResourcePoint' }
         - type: object
           properties:
+            workload: { $ref: '#/components/schemas/ResourceWorkload' }
             id: { type: string, pattern: '^[a-f0-9]{24}$' }
             name: { type: string }
             kind: { type: string }
@@ -8824,6 +9010,52 @@ components:
             archiveState: { type: string, enum: [ready, disabled, error] }
             archivedAt: { type: integer, format: int64 }
             droppedPoints: { type: integer }
+    ResourceWorkload:
+      type: object
+      description: Diagnóstico limitado por processo desde o boot. Espera inclui transporte/preparo do pedido. SQL contém somente fingerprints de consultas Uno, sem parâmetros ou conteúdo; não instrumenta o SDK. Incluído na última amostra, não nos rollups de RAM/CPU.
+      properties:
+        coalescedReads: { type: integer, minimum: 0 }
+        rpc:
+          type: object
+          properties:
+            pending: { type: integer, minimum: 0 }
+            pendingBytes: { type: integer, minimum: 0 }
+            unconfirmed: { type: integer, minimum: 0, description: Publicações ainda sem confirmação; conservam quota mesmo após erro de resposta }
+            oldestPendingMs: { type: number, minimum: 0 }
+            replyConsumers: { type: integer, minimum: 0, maximum: 1 }
+            replyQueuesCreated: { type: integer, minimum: 0 }
+            rejected: { type: integer, minimum: 0, description: Recusas locais antes da publicação }
+            timedOut: { type: integer, minimum: 0 }
+            published: { type: integer, minimum: 0 }
+            completed: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+            lateReplies: { type: integer, minimum: 0 }
+            peakPending: { type: integer, minimum: 0 }
+            blocked: { type: boolean }
+        storage: { $ref: '#/components/schemas/ResourceWorkloadTimings' }
+        sql: { $ref: '#/components/schemas/ResourceWorkloadTimings' }
+    ResourceWorkloadTimings:
+      type: object
+      properties:
+        count: { type: integer, minimum: 0 }
+        errors: { type: integer, minimum: 0 }
+        active: { type: integer, minimum: 0 }
+        operations:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            properties:
+              operation: { type: string, maxLength: 64, description: Nome de operação ou fingerprint SQL; nunca sessão/argumentos }
+              count: { type: integer, minimum: 0 }
+              errors: { type: integer, minimum: 0 }
+              active: { type: integer, minimum: 0 }
+              totalMs: { type: number, minimum: 0 }
+              maxMs: { type: number, minimum: 0 }
+              p95Ms: { type: number, minimum: 0, description: Aproximação por histogramas de faixas }
+              averageWaitMs: { type: number, minimum: 0 }
+              maxWaitMs: { type: number, minimum: 0 }
+              waitCount: { type: integer, minimum: 0, description: Observações com timestamp válido; sem elas os campos de espera ficam ausentes, nunca zero inventado }
     SessionStorageStatus:
       type: object
       required: [backend, owner, state, generation, capability]
@@ -8907,6 +9139,7 @@ components:
             defaultBackend: { type: string, enum: [redis, sqlite], description: SQLite por padrão com volume persistente gravável validado; Redis sem capacidade válida ou com DEFAULT=redis. Raiz padrão /home/u/app/session-data. Não muda backend de sessões existentes }
             workerIdentity:
               type: object
+              description: Identidade validada do worker. SERVER_NAME ausente/vazio usa server_1 como o roteamento; STORAGE_WORKER_ID é opcional e, se informado, deve coincidir. Nomes inválidos/divergentes falham; não infere nem renomeia owner persistido
               properties:
                 valid: { type: boolean }
                 reason: { type: string }
@@ -9119,12 +9352,13 @@ components:
       type: object
       additionalProperties: false
       required: [id, expires_at]
-      description: Oferta opcional de participação offered/ringing com ramal explícito. Inicial omite finalidade e pertence a chamada routing/ringing. Transferência exige pai active, purpose=transfer e source_participant_id de participação ACTIVE com SIP Call-ID real e outro ramal no mesmo snapshot. Prazo máximo 60 s. Atualizar receptor antes do produtor; não encaminhar campos extras no push voip.incoming.
+      description: Oferta opcional de participação offered/ringing com ramal explícito. Inicial omite finalidade e pertence a chamada routing/ringing. Transferência exige pai active, purpose=transfer e source_participant_id de fonte exata no mesmo snapshot, com SIP Call-ID real e outro ramal. A fonte é active ou, somente com source_released=true, completed com ended_at real após BYE do transferidor. Prazo máximo 60 s. Atualizar receptor antes do produtor; não encaminhar campos extras no push voip.incoming.
       properties:
         id: { type: string, minLength: 1, maxLength: 200, description: Identidade estável por tentativa; tentativa nova usa ID novo. }
         expires_at: { type: string, format: date-time, description: Prazo UTC real da oferta. }
         purpose: { type: string, enum: [transfer] }
-        source_participant_id: { type: string, minLength: 1, maxLength: 200, description: Obrigatório somente com purpose=transfer; fonte ativa e exata no mesmo snapshot. }
+        source_participant_id: { type: string, minLength: 1, maxLength: 200, description: Obrigatório com purpose=transfer; fonte exata active ou completed com ended_at quando source_released=true. }
+        source_released: { type: boolean, enum: [true], description: Opcional somente em purpose=transfer. Mantém a oferta após desligamento explícito da fonte completed com ended_at real, sem encerrar o pai active. Não altera UUID nem prazo. }
     VoipWebhookParty:
       type: object
       required: [kind, value]
@@ -9946,8 +10180,26 @@ components:
         label: { type: string }
         companyId: { type: string }
         extensionIds: { type: array, items: { type: string } }
+        extensionPermissions:
+          type: object
+          writeOnly: true
+          description: Atualização parcial das permissões por ID de ramal membro. Gravada em extensions[].extensionGroupPermissions[groupId]; ausente preserva o valor atual. Remover o membro remove suas permissões nesse grupo.
+          additionalProperties: { $ref: '#/components/schemas/VoipGroupDirectionPermission' }
         transferAudioFilename: { type: string, readOnly: true }
         transferAudioMime: { type: string, readOnly: true }
+
+    VoipGroupDirectionPermission:
+      type: object
+      additionalProperties: false
+      properties:
+        inbound:
+          type: boolean
+          default: true
+          description: Participar do toque automático das chamadas externas deste grupo. Não bloqueia chamadas internas, transferências explícitas nem exceções diretas na linha.
+        outbound:
+          type: boolean
+          default: true
+          description: Usar as linhas externas concedidas por este grupo. Não bloqueia chamadas internas nem concede acesso a linhas de outro grupo/empresa. Prefixo manual não contorna essa permissão.
 
     VoipSession:
       type: object
@@ -9984,7 +10236,7 @@ components:
 
     VoipExtension:
       type: object
-      required: [displayName, username]
+      required: [displayName]
       properties:
         defaultDdi:
           type: string
@@ -9998,7 +10250,16 @@ components:
         enabled: { type: boolean, default: true }
         type: { type: string, enum: [webrtc, sip, both], default: both }
         displayName: { type: string }
-        username: { type: string, example: '1001' }
+        username:
+          type: string
+          pattern: '^[0-9]+$'
+          example: '91001'
+          description: Identidade SIP globalmente única. Na criação, pode ser omitida se dialNumber for informado; a central aloca uma identidade numérica. Edição sem username preserva a identidade existente. Nunca configure o aparelho com dialNumber no lugar deste usuário.
+        dialNumber:
+          type: string
+          pattern: '^[0-9]{1,15}$'
+          example: '1001'
+          description: Número de discagem exclusivo dentro de companyId; pode se repetir em outra empresa. Ausente em ramais legados usa username. Chamadas internas e REFER resolvem na empresa da origem autenticada. APIs que pedem extensionId continuam usando o ID estável, não este número.
         password:
           type: string
           format: password
@@ -10010,6 +10271,10 @@ components:
           type: object
           description: Prioridade por grupo; o menor valor toca primeiro.
           additionalProperties: { type: integer, minimum: 1 }
+        extensionGroupPermissions:
+          type: object
+          description: Permissões por ID de grupo membro. Legados sem o campo permitem entrada/saída. PATCH semântico parcial por chave/campo no PUT existente; ausência preserva valores. Mesma empresa obrigatória. Erros HTTP 400 invalid_extension_group_permissions ou extension_group_permission_membership_required.
+          additionalProperties: { $ref: '#/components/schemas/VoipGroupDirectionPermission' }
         provisioningSource:
           type: string
           enum: [zapo_auto]
@@ -10178,6 +10443,7 @@ components:
         extensionId: { type: string }
         companyId: { type: string }
         displayName: { type: string }
+        dialNumber: { type: string, description: Número de discagem dentro da empresa; pode diferir de username. }
         username: { type: string }
         password: { type: string, format: password }
         type: { type: string, enum: [webrtc, sip, both] }
@@ -10314,6 +10580,26 @@ components:
             permanece bloqueado no modo atual mesmo quando a sessão está
             offline. Para trocar o modo, execute deregister e registre a sessão
             novamente.
+        zapoWebVersion:
+          type: string
+          nullable: true
+          maxLength: 54
+          pattern: '^$|^[0-9]+(\.[0-9]+){2,4}$'
+          default: ''
+          example: '2.3000.1054821409'
+          description: >-
+            Override manual da versão WhatsApp Web desta sessão. Vazio/null
+            herda ZAPO_WEB_VERSION do worker proprietário ou WA_VERSION do SDK instalado;
+            omitido preserva o valor salvo. Aceita 3 a 5 partes numéricas,
+            cada uma de 0 a 4294967295; formato inválido retorna 400
+            zapo_web_version_invalid antes de gravar ou solicitar reconexão.
+            Valor não vazio em Mobile Primary retorna 409
+            zapo_web_version_mobile_primary_not_supported. Salvar segue o fluxo
+            normal de register/reload da sessão; pode interromper chamadas.
+              HTTP 200/202 não comprova reconexão. Não altera a versão do aparelho.
+              Define a versão inicial: a recuperação SDK habilitada para Web pode
+              buscar outra revisão após 405, por uma tentativa, sem persistir o
+              novo valor e sem uma reconexão paralela do ViperConnect.
         zapoWebClientProfile:
           type: string
           enum: [default, wa_personal, wa_business]
@@ -11522,6 +11808,54 @@ components:
               input: { type: string }
               status: { type: string }
 
+    ContactSyncItemV1:
+      type: object
+      additionalProperties: false
+      required: [user_id, version, deleted, last_updated_ms]
+      properties:
+        user_id: { type: string, pattern: '^\d{1,30}@lid$', description: 'Chave LID canônica; nunca inferida de PN ou username' }
+        version: { type: string, description: 'Token opaco da observação local. Não oferece CAS no WhatsApp.' }
+        deleted: { type: boolean, description: 'Remoção física no armazenamento local; ERP não deve apagar por este sinal' }
+        last_updated_ms: { type: integer, format: int64, minimum: 0, description: 'Timestamp do provider, não posição do cursor' }
+        provider_phone_number: { type: string, pattern: '^\d{7,15}$', description: 'Dígitos exatos do PN do provider, sem sufixo JID e sem regra de nono dígito' }
+        phone_number: { type: string, pattern: '^\d{7,15}$', description: 'PN de apresentação com a regra brasileira existente; não substitui PN do provider nem LID' }
+        display_name: { type: string, maxLength: 256 }
+        push_name: { type: string, maxLength: 256 }
+        username: { type: string, maxLength: 64, description: 'Opcional, nativo do store; não é identidade nem alias journalizado' }
+    ContactSyncChangesV1:
+      type: object
+      required: [schema_version, session_id, contacts, next_cursor, has_more]
+      properties:
+        schema_version: { type: integer, enum: [1] }
+        session_id: { type: string, description: 'Identidade estável desta geração da agenda; muda após restore/migração/troca de owner suportados' }
+        contacts: { type: array, maxItems: 200, items: { $ref: '#/components/schemas/ContactSyncItemV1' } }
+        next_cursor: { type: string, minLength: 1, maxLength: 2048, description: 'Checkpoint opaco sempre presente, mesmo em página vazia e has_more=false' }
+        has_more: { type: boolean }
+    ContactSyncReadV1:
+      type: object
+      required: [schema_version, session_id, contact]
+      properties:
+        schema_version: { type: integer, enum: [1] }
+        session_id: { type: string }
+        contact: { $ref: '#/components/schemas/ContactSyncItemV1' }
+    ContactSyncCapabilitiesV1:
+      type: object
+      required: [schema_version, provider, storage, read, delta, outbound, outbound_cas, reason]
+      properties:
+        schema_version: { type: integer, enum: [1] }
+        provider: { type: string }
+        storage: { type: string }
+        read: { type: boolean, description: 'Suporte da rota de observação v1; não a listagem antiga' }
+        delta: { type: boolean }
+        outbound: { type: boolean, enum: [false] }
+        outbound_cas: { type: boolean, enum: [false] }
+        reason: { type: string }
+        limit_max: { type: integer, enum: [200] }
+        cursor_ttl_seconds: { type: integer, enum: [86400] }
+        history_retention_seconds: { type: integer, enum: [604800] }
+        tombstones: { type: string, enum: [storage_observation_only] }
+        remote_deletion_authoritative: { type: boolean, enum: [false] }
+
     ContactDirectoryResponse:
       type: object
       required: [contacts, next_cursor, has_more, total_count]
@@ -11887,6 +12221,7 @@ components:
       properties:
         id: { type: string, example: UUID_UNOAPI_DO_EVENTO }
         provider_message_id: { $ref: '#/components/schemas/ProviderMessageId' }
+        sticker: { $ref: '#/components/schemas/WebhookSticker' }
         context:
           type: object
           description: Metadados opcionais da mensagem. forwarded pode existir sem id; não implica resposta citada. Ausência da marca não comprova autoria original.
@@ -11919,8 +12254,44 @@ components:
             emoji: { type: string }
             provider_message_id: { $ref: '#/components/schemas/ProviderMessageId' }
 
+    WebhookSticker:
+      type: object
+      description: Figurinha recebida. Uma única mensagem pode conter imagem e áudio separado; não é um contrato de envio. IDs de mídia distintos, com o TTL e autorização existentes.
+      properties:
+        id: { type: string, example: '999123456789/UUID_UNOAPI' }
+        url: { type: string, format: uri }
+        mime_type: { type: string, example: image/webp }
+        filename: { type: string }
+        sha256: { type: string, description: Opcional conforme WEBHOOK_INCLUDE_MEDIA_DATA. }
+        animated: { type: boolean, description: Marca isAnimated original do provider, quando fornecida. }
+        is_lottie: { type: boolean, enum: [true], description: Exige renderer Lottie no consumidor; sem conversão automática. }
+        audio:
+          description: Componente opcional. Ausente quando o provider não enviou áudio. Download SDK limitado a 16 MiB, sem reupload/retry independente. Não expõe chaves nem URL CDN criptografada.
+          oneOf:
+            - type: object
+              required: [available, id, url, mime_type, file_size]
+              properties:
+                available: { type: boolean, const: true }
+                id: { type: string, example: '999123456789/UUID_UNOAPI-sticker-audio' }
+                url: { type: string, format: uri, description: URL de mídia; S3 assinada por sete dias, sujeita ao TTL do objeto. }
+                mime_type: { type: string, example: audio/ogg }
+                filename: { type: string }
+                file_size: { type: integer, minimum: 1, maximum: 16777216 }
+                seconds: { type: number, minimum: 0 }
+                sha256: { type: string, description: Hash dos bytes salvos; opcional conforme WEBHOOK_INCLUDE_MEDIA_DATA. }
+            - type: object
+              required: [available, error]
+              properties:
+                available: { type: boolean, const: false }
+                error: { type: string, enum: [download_failed, storage_failed] }
+
     WebhookInbound:
-      description: Mensagens recebidas no envelope Cloud API, com extensões ViperConnect como message_type=view_once.
+      description: |
+        Mensagens recebidas no envelope Cloud API, com extensões ViperConnect como message_type=view_once.
+        Entregas AMQP podem incluir os headers opcionais X-ViperConnect-First-Queued-At (epoch ms da primeira
+        publicação, preservado em retries), X-ViperConnect-Queue-Lane (live ou history) e X-ViperConnect-Trace-Id
+        (UUID operacional sem dados do contato). Não alteram o payload nem a autenticação. HTTP 200 confirma
+        aceite pelo webhook, não exibição ou reprodução. Transporte pelo menos uma vez: deduplicar pelo ID.
       type: object
       properties:
         object: { type: string }
@@ -11958,6 +12329,7 @@ components:
                               provider_message_id: { $ref: '#/components/schemas/ProviderMessageId' }
                               context: { $ref: '#/components/schemas/WebhookMessageIdentity/properties/context' }
                               reaction: { $ref: '#/components/schemas/WebhookMessageIdentity/properties/reaction' }
+                              sticker: { $ref: '#/components/schemas/WebhookSticker' }
                               timestamp: { type: string }
                               message_type:
                                 type: string

@@ -3,7 +3,7 @@ import { ensureSqliteMigrations } from '@zapo-js/store-sqlite'
 import { ZAPO_REDIS_MESSAGES_TTL_MS, ZAPO_REDIS_CONTACTS_TTL_MS, ZAPO_REDIS_THREADS_TTL_MS } from '../../defaults'
 import { messageRetentionMs, messageTimestampMs } from '../messages/message_retention'
 import { projectSessionMessage } from '../messages/session_message_projection'
-import { openSessionDatabase, type SqliteSessionConfig } from './database'
+import { openSessionDatabase, type SqliteSessionConfig, type SessionDatabase, type SqlitePrunePass } from './database'
 import { sqliteSdkConnection } from './native_migration'
 import { extendNewMessageMappings } from './sqlite_mapping_retention'
 import type { SqliteMessageChangeCallback } from './change_events'
@@ -161,18 +161,93 @@ export function decorateSqliteBackend(backend: WaStoreBackend, phone: string, co
 
 /** Bounded disk retention. Keep the expiration tombstone so replay cannot rejuvenate an ID. */
 export function pruneSqliteNativeMailbox(phone: string, config: SqliteSessionConfig, now = Date.now(), limit = 200): number {
+  return pruneSqliteNativeMailboxPass(phone, config, now, limit).deleted
+}
+
+type NativePruneCursor = { deadline: number; id: string }
+type NativePruneState = { next: number; cursors: Partial<Record<'timestamp' | 'msg' | 'contact' | 'thread', NativePruneCursor>> }
+const nativePruneProgress = new WeakMap<SessionDatabase, Map<string, NativePruneState>>()
+const nativePruneStreams = ['timestamp', 'msg', 'contact', 'thread'] as const
+
+/** Scan credits count candidates, including stale expiry fences whose physical
+ * row is already gone. No OFFSET, correlated full-mailbox scan or hot index build. */
+export function pruneSqliteNativeMailboxPass(phone: string, config: SqliteSessionConfig, now = Date.now(), limit = 200): SqlitePrunePass {
   if (!Number.isSafeInteger(now) || now < 0 || !Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('session_storage_prune_limit_invalid')
   const db = openSessionDatabase(phone, config)
-  return db.transaction(() => {
-    let removed = 0
-    if (db.get("SELECT name FROM sqlite_master WHERE type='table' AND name='mailbox_messages'")) removed += db.run(`DELETE FROM mailbox_messages WHERE session_id=? AND message_id IN (
-      SELECT m.message_id FROM mailbox_messages m WHERE m.session_id=? AND (m.timestamp_ms<=? OR ${NATIVE_MESSAGE_EXPIRED_SQL}) LIMIT ?)`,
-    [phone, phone, now - messageRetentionMs(ZAPO_REDIS_MESSAGES_TTL_MS), now, now, limit]).changes
-    for (const [table, domain] of [['mailbox_contacts', 'contact'], ['mailbox_threads', 'thread']]) {
-      if (removed >= limit) break
-      if (db.get("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [table])) removed += db.run(`DELETE FROM ${table} WHERE session_id=? AND jid IN (SELECT record_id FROM uno_native_expiry WHERE domain=? AND expires_at<=? LIMIT ?)`, [phone, domain, now, limit - removed]).changes
+  let scopes = nativePruneProgress.get(db)
+  if (!scopes) { scopes = new Map(); nativePruneProgress.set(db, scopes) }
+  const scope = `${phone}:${config.sessionStorage?.generation || 0}`
+  let state = scopes.get(scope)
+  if (!state) {
+    if (scopes.size >= 32) scopes.delete(scopes.keys().next().value!)
+    state = { next: 0, cursors: {} }; scopes.set(scope, state)
+  }
+  const next: NativePruneState = { next: (state.next + 1) % nativePruneStreams.length, cursors: { ...state.cursors } }
+  const cutoff = now - messageRetentionMs(ZAPO_REDIS_MESSAGES_TTL_MS)
+  const result = db.transaction(() => {
+    let deleted = 0, examined = 0
+    const messagesExist = !!db.get("SELECT name FROM sqlite_master WHERE type='table' AND name='mailbox_messages'")
+    const deleteMessage = (id: string) => {
+      if (!messagesExist || deleted >= limit) return
+      // Revalidate current identity/deadlines using primary-key point lookups;
+      // imported byte TTLs and exact message TTLs retain their existing rules.
+      deleted += db.run(`DELETE FROM mailbox_messages AS m WHERE m.session_id=? AND m.message_id=? AND (m.timestamp_ms<=? OR ${NATIVE_MESSAGE_EXPIRED_SQL})`, [phone, id, cutoff, now, now]).changes
+    }
+    for (let offset = 0; offset < nativePruneStreams.length && examined < limit && deleted < limit; offset++) {
+      const stream = nativePruneStreams[(state!.next + offset) % nativePruneStreams.length], allowance = Math.min(limit - examined, limit - deleted)
+      if (stream === 'timestamp') {
+        if (!messagesExist) continue
+        const indexed = !!db.get("SELECT name FROM sqlite_master WHERE type='index' AND name='uno_history_message_order'")
+        const saved = state!.cursors.timestamp, cursor = saved && (!indexed || saved.deadline <= cutoff) ? saved : undefined
+        type MessageCandidate = { message_id: string; timestamp_ms: number | null }
+        let rows: MessageCandidate[]
+        if (indexed) {
+          rows = cursor ? db.all<MessageCandidate>('SELECT message_id,timestamp_ms FROM mailbox_messages INDEXED BY uno_history_message_order WHERE session_id=? AND timestamp_ms=? AND message_id>? ORDER BY message_id LIMIT ?', [phone, cursor.deadline, cursor.id, allowance])
+            : db.all<MessageCandidate>('SELECT message_id,timestamp_ms FROM mailbox_messages INDEXED BY uno_history_message_order WHERE session_id=? AND timestamp_ms<=? ORDER BY timestamp_ms,message_id LIMIT ?', [phone, cutoff, allowance])
+          if (cursor && rows.length < allowance) rows.push(...db.all<MessageCandidate>('SELECT message_id,timestamp_ms FROM mailbox_messages INDEXED BY uno_history_message_order WHERE session_id=? AND timestamp_ms>? AND timestamp_ms<=? ORDER BY timestamp_ms,message_id LIMIT ?', [phone, cursor.deadline, cutoff, allowance - rows.length]))
+        } else {
+          // Older/plain SDK stores may not have the existing Uno time index.
+          // Traverse their primary key in bounded pages rather than create a
+          // large index while calls are being established.
+          rows = db.all<MessageCandidate>('SELECT message_id,timestamp_ms FROM mailbox_messages WHERE session_id=? AND message_id>? ORDER BY message_id LIMIT ?', [phone, cursor?.id || '', allowance])
+        }
+        examined += rows.length
+        for (const row of rows) deleteMessage(row.message_id)
+        const last = rows.at(-1)
+        if (rows.length === allowance && last) next.cursors.timestamp = { deadline: last.timestamp_ms ?? Number.MIN_SAFE_INTEGER, id: last.message_id }
+        else delete next.cursors.timestamp
+        continue
+      }
+      const table = stream === 'msg' ? 'mailbox_messages' : stream === 'contact' ? 'mailbox_contacts' : 'mailbox_threads'
+      if (stream === 'msg' ? !messagesExist : !db.get("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [table])) continue
+      const saved = state!.cursors[stream], cursor = saved && saved.deadline <= now ? saved : undefined
+      type ExpiryCandidate = { record_id: string; expires_at: number }
+      const rows: ExpiryCandidate[] = cursor ? db.all<ExpiryCandidate>('SELECT record_id,expires_at FROM uno_native_expiry INDEXED BY uno_native_expiry_deadline WHERE domain=? AND expires_at=? AND record_id>? ORDER BY record_id LIMIT ?', [stream, cursor.deadline, cursor.id, allowance])
+        : db.all<ExpiryCandidate>('SELECT record_id,expires_at FROM uno_native_expiry INDEXED BY uno_native_expiry_deadline WHERE domain=? AND expires_at<=? ORDER BY expires_at,record_id LIMIT ?', [stream, now, allowance])
+      if (cursor && rows.length < allowance) rows.push(...db.all<ExpiryCandidate>('SELECT record_id,expires_at FROM uno_native_expiry INDEXED BY uno_native_expiry_deadline WHERE domain=? AND expires_at>? AND expires_at<=? ORDER BY expires_at,record_id LIMIT ?', [stream, cursor.deadline, now, allowance - rows.length]))
+      examined += rows.length
+      let processed = 0, last: ExpiryCandidate | undefined
+      for (const row of rows) {
+        if (deleted >= limit) break
+        if (stream === 'msg') {
+          deleteMessage(row.record_id)
+          if (row.record_id.endsWith(':message_bytes')) {
+            // One expiry fence may refer to an exact ID and to its base ID's
+            // imported bytes. If the delete budget ends between the two,
+            // repeat this candidate next time rather than skip the base ID.
+            if (deleted >= limit) break
+            deleteMessage(row.record_id.slice(0, -':message_bytes'.length))
+          }
+        } else deleted += db.run(`DELETE FROM ${table} WHERE session_id=? AND jid=? AND EXISTS(SELECT 1 FROM uno_native_expiry WHERE domain=? AND record_id=? AND expires_at<=?)`, [phone, row.record_id, stream, row.record_id, now]).changes
+        last = row; processed++
+      }
+      if ((processed < rows.length || rows.length === allowance) && last) next.cursors[stream] = { deadline: last.expires_at, id: last.record_id }
+      else if (processed < rows.length && cursor) next.cursors[stream] = cursor
+      else delete next.cursors[stream]
     }
     // Preserve expiry/tombstone records: old replays must stay expired after pruning.
-    return removed
+    return { deleted, examined, budgetReached: examined === limit }
   })
+  scopes.set(scope, next)
+  return result
 }

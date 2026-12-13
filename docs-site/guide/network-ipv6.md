@@ -111,6 +111,33 @@ Isso também vale após restaurar um backup: o transporte é identificado pelas
 credenciais armazenadas. Um proxy explicitamente configurado nunca é ignorado;
 SOCKS não é suportado pelo transporte TCP mobile da versão atual da Zapo.
 
+### Multi-WAN: origem do worker diferente da origem do host
+
+Alterar a origem preferencial da rota IPv6 do host nao determina qual endereco
+o MASQUERADE do Docker usara. Valide HTTPS e UDP/STUN **dentro do worker**; uma
+consulta feita somente no host nao comprova a operadora usada pela midia Zapo.
+
+No atualizador privilegiado `deploy/ipv6-ddns`, e possivel configurar:
+
+```dotenv
+PRIMARY_PROVIDER=conecta
+DOCKER_IPV6_EGRESS_SUBNET=fd42:756e:6f61::/64
+```
+
+A subnet deve ser a ULA real da bridge; a opcao e desativada por padrao. Cada
+ciclo mantem uma regra SNAT antes do MASQUERADE, limitada a essa subnet e a
+`IPV6_INTERFACE`, usando o IPv6 atual do provedor saudavel selecionado. Assim,
+renovacoes de prefixo/fallback nao ficam presas ao IP publico antigo. Nao ha
+alteracao de IPv4, exposicao de portas, limpeza de conntrack ou restart dos apps.
+Conexoes existentes mantem o mapeamento anterior; a validacao e de novas
+conexoes e chamadas. A reconciliacao apos reboot/mudanca de regras ocorre no
+proximo ciclo do timer, nao de forma instantanea.
+
+O rollback exige pausar o timer, restaurar script/ENV privados e remover apenas
+a regra com comentario `vipertec-ipv6-ddns:docker-egress`, pela especificacao
+exata. Esvaziar a ENV nao remove regras instaladas. Consulte o README desse
+pacote para testes, backups e rollback; nunca limpe a tabela NAT inteira.
+
 ## 3. Publicar o container web em IPv6
 
 A arquitetura recomendada é:

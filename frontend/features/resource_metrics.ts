@@ -5,8 +5,10 @@ import { t } from '../core/i18n.js'
 import { MetricPoint, resourceBytes as bytes, resourcePercent as percent, resourceTime as time, renderResourceChart } from './resource_charts.js'
 import { ResourceControlPanel } from './resource_control.js'
 import { ResourceLogsPanel } from './resource_logs.js'
+import { renderResourceWorkload, WorkloadView } from './resource_workload.js'
 
 export interface ResourceComponent extends MetricPoint {
+  workload?: WorkloadView
   id: string; name: string; kind: string; live: boolean; source?: string; memorySource: string
   rssBytes?: number; heapUsedBytes?: number; externalBytes?: number; containerBytes?: number; cacheBytes?: number; limitBytes?: number
   redisUsedBytes?: number; redisPeakBytes?: number; redisFragmentation?: number; redisKeys?: number
@@ -116,6 +118,6 @@ export class ResourceMetricsPanel {
       <div class="resource-charts">${history ? renderResourceChart(history.points, 'ramBytes', t('Memória RAM'), history.resolution) + renderResourceChart(history.points, 'cpuPercent', t('CPU'), history.resolution) + (row?.kind === 'total' ? '' : renderResourceChart(history.points, row?.kind === 'rabbitmq' ? 'diskFreeBytes' : 'diskBytes', row?.kind === 'rabbitmq' ? t('Disco livre') : t('Disco'), history.resolution)) : ''}</div>${details}
       <p class="storage-caption">${t('CPU: 100% = 1 núcleo. Pode ultrapassar 100% ao usar vários núcleos.')}</p>
       <p class="storage-caption">${t('Histórico antigo em JSON privado no S3. Os gráficos preservam média e pico de RAM; não representam RAM exclusiva por sessão.')} <code>${e(this.current?.prefix || '')}</code></p></div>`
-    return renderModal('resources', row?.name || t('Consumo de recursos'), body, { wide: true }).replace('data-close-modal', 'data-action="resources-close"')
+    return renderModal('resources', row?.name || t('Consumo de recursos'), body + (row?.workload ? renderResourceWorkload(row.workload) : ''), { wide: true }).replace('data-close-modal', 'data-action="resources-close"')
   }
 }

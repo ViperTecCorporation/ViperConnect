@@ -123,12 +123,28 @@ Authenticated resolution uses that device's own delivery, including SIP-before-
 push, returning `state: ringing` with the actual parent `call_state: active`.
 
 After REGISTER, send the exact offer's INVITE without duplicating renewals/socket.
-Release the source only after the target answers; REFER `202` alone is not success.
-Rejection, expiry or revocation cancels the attempt and preserves the source; one
+Automatically release the source only after the target answers; REFER `202` alone is not success.
+Rejection, expiry or revocation cancels the attempt and preserves a source that has not hung up; one
 winner ends the other forks. Historical replay never sends another wake. The
 bundled service covers incoming/outgoing external Zapo calls; internal direct-SDP
 transfers and physical Wi-Fi/cellular audio retain separate acceptance gates.
 No publication or deployment is implied.
+
+### Released transfer source — local 2026-12-01 addition
+
+Optional `offer.source_released: true` is accepted only for `purpose: transfer`.
+The exact source may then be `completed` with a real `ended_at` following BYE,
+while the parent remains `active` and the destination `offered/ringing`. Real SIP
+Call-ID, different extension, scope and expiry still apply. Without this flag or
+a confirmed end time, a terminal source still invalidates the offer. `false`, a
+string `"true"`, an initial offer or an ended parent are rejected.
+
+This belongs to the authenticated provider webhook, not APNs/FCM push or arbitrary
+device input. It changes neither immutable offer context, delivery UUID nor the
+original revision/deadline, and does not create another call. Update the ViperChat
+backend before VoIP; older receivers reject this field. No new mobile build is
+needed for this addition. See the [telephony guide](/en/guide/telephony) for recall
+behavior and limits.
 
 ## Events and states
 

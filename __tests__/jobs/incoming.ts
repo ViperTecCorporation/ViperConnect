@@ -695,7 +695,7 @@ describe('incoming job', () => {
     expect(echo.entry[0].changes[0].value.message_echoes[0]).not.toHaveProperty('text')
     const standard = (outgoing.sendHttp as jest.Mock).mock.calls
       .map((call) => call[2])
-      .find((webhook) => webhook?.entry?.[0]?.changes?.[0]?.field === 'messages')
+      .find((webhook) => webhook?.entry?.[0]?.changes?.[0]?.value?.messages?.length)
     expect(standard.entry[0].changes[0].value.messages[0].interactive)
       .toEqual(expectedInteractive)
   })
@@ -850,8 +850,8 @@ describe('incoming job', () => {
     })
 
     const calls = (outgoing.sendHttp as jest.Mock).mock.calls
-    const echo = calls.find((call) => call[1].urlAbsolute.includes('chatwoot'))[2]
-    const standard = calls.find((call) => call[1].urlAbsolute.includes('consumer'))[2]
+    const echo = calls.find((call) => call[1].urlAbsolute.includes('chatwoot') && call[2]?.entry?.[0]?.changes?.[0]?.value?.message_echoes)[2]
+    const standard = calls.find((call) => call[1].urlAbsolute.includes('consumer') && call[2]?.entry?.[0]?.changes?.[0]?.value?.messages)[2]
     expect(echo.entry[0].changes[0].value.message_echoes[0]
       .interactive.action.carousel.cards[0].action.buttons[0]).toEqual(expect.objectContaining({
       type: 'cta_url',
@@ -1274,6 +1274,7 @@ describe('incoming job', () => {
     const incoming = mock<Incoming>()
     const outgoing = mock<Outgoing>()
     const dataStore = {
+      loadKey: jest.fn().mockResolvedValue(undefined),
       loadStatus: jest.fn().mockResolvedValue(undefined),
       setStatus: jest.fn().mockResolvedValue(undefined),
     }

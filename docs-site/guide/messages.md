@@ -1,5 +1,15 @@
 # Envio de mensagens
 
+## Aceite do envio não depende da cópia auxiliar
+
+No worker Zapo, a confirmação de aceite é enfileirada antes do cache/eco de
+mídia. O cache por link usa streaming e prazo próprio de 60 segundos; falha
+posterior retoma a conclusão, sem reenviar quando há evidência persistida do
+aceite. `sent` não significa entregue/lido. Consulte [confirmação e limites de
+retry](./webhooks#confirmação-de-envio-e-cache-auxiliar-de-mídia-zapo), inclusive
+deduplicação do consumidor e falhas de conexão antes do aceite. Não há alteração
+de autenticação, formato do envio ou reparação automática de mensagens antigas.
+
 ## Experimento de redução das cópias Redis
 
 Existe um protótipo de dev, **não ligado aos leitores/gravações da aplicação**,
@@ -400,6 +410,13 @@ integração não passam a ter acesso único por causa desse marcador.
 Referência: [opções de envio da Zapo](https://zapo.to/en/guides/sending-messages#send-options-reference).
 
 ## Figurinha, contato e reação
+
+Figurinhas recebidas com áudio têm uma extensão no
+[webhook `sticker.audio`](./webhooks#figurinhas-com-áudio). O envio abaixo
+continua visual: `link`/`base64` não combinam áudio automaticamente.
+Por decisão de escopo em 29/11/2026, receber e encaminhar ao webhook é a etapa
+atual. O [envio de figurinha com áudio](./webhooks#pendência-futura-envio-de-figurinha-com-áudio)
+permanece como pendência futura, ainda não implementada.
 
 Ao compartilhar contatos, os celulares brasileiros no cartão usam o PN canônico
 do mesmo resolvedor de destinatários: cache da sessão primeiro e consulta ao

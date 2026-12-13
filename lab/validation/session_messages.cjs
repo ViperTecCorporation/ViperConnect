@@ -9,15 +9,18 @@ const { SessionMessages } = require('../../dist/src/services/messages/session_me
 const { getConfigRedis } = require('../../dist/src/services/config_redis')
 
 async function main() {
+  assert.equal(process.env.UNOAPI_SERVER_NAME, 'mobile_lab')
+  assert.equal(process.env.UNOAPI_STORAGE_SYNTHETIC_ONLY, 'true')
   const prefix = `codex_messages_test:${randomUUID().replace(/-/g, '')}:`
   const store = createZapoStore({ useRedis: true, baseStore: '/tmp', redisUrl: process.env.REDIS_URL, redisKeyPrefix: prefix })
   const index = sessionMessageIndex(prefix)
-  const phone = '9999999999999'; const peer = '123456789@lid'; const group = '120363000000000001@g.us'
+  const phone = '999' + String(Date.now()).slice(-10); const peer = '123456789@lid'; const group = '120363000000000001@g.us'
   const session = store.session(phone); const now = Date.now()
   const service = new SessionMessages(getConfigRedis)
   service.index = async () => index
   const message = (id, jid = peer, timestamp = now) => ({ id, threadJid: jid, fromMe: false, timestampMs: timestamp, messageBytes: proto.Message.encode({ conversation: 'Synthetic validation fixture' }).finish() })
   try {
+    assert.equal(await index.redis.exists('unoapi-config:' + phone), 0)
     await session.contacts.upsert({ jid: peer, lid: peer, displayName: 'Synthetic Alice', phoneNumber: '5511990000000', lastUpdatedMs: now })
     await session.messages.upsertBatch(Array.from({ length: 65 }, (_, i) => message(`M${String(i).padStart(3, '0')}`)))
     await session.messages.upsert(message('GROUP', group))
@@ -76,7 +79,9 @@ async function main() {
       if (keys.length) { assert.ok(keys.every(key => key.startsWith(prefix))); removed += await index.redis.unlink(...keys) }
     } while (cursor !== '0')
     await store.destroy()
+    const redis = require('../../dist/src/services/redis')
+    await redis.delConfig(phone); await redis.delSessionTransientKeys(phone); await redis.delSessionStatus(phone)
     console.log(JSON.stringify({ synthetic_keys_removed: removed }))
   }
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1 })
+main().then(() => process.exit(0), error => { console.error(error.message); process.exit(1) })

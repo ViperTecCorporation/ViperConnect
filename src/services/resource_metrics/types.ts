@@ -24,6 +24,12 @@ export interface ResourcePoint {
 }
 
 export interface ResourceSample extends ResourcePoint {
+  workload?: {
+    rpc?: ReturnType<import('../amqp_rpc_client').AmqpRpcClient['snapshot']>
+    storage: ReturnType<import('../workload_diagnostics').WorkloadDiagnostics['snapshot']>
+    sql: ReturnType<import('../workload_diagnostics').WorkloadDiagnostics['snapshot']>
+    coalescedReads: number
+  }
   id: string
   name: string
   kind: string

@@ -2,12 +2,66 @@
 
 ## Zapo SDK version
 
-The `zapo-js` dependency is pinned to **1.11.0**, including SDK reconnection
-and pairing fixes. The custom VoIP plugin in `vendor/zapo-voip` remains
-unchanged; this update does not integrate upstream's new VoIP features.
+The `zapo-js` dependency is pinned to **1.13.0**. In addition to the 1.12.0
+receipt, group and MEX/Argo fixes, it recognizes audio/Lottie stickers, preserves
+quotes/expiration inside envelopes, and skips resends for `sender_drop`
+(primary-phone-only content). See the [webhook contract](./webhooks#audio-stickers).
+Without a session or `ZAPO_WEB_VERSION` override, the Web version follows the
+installed SDK's `WA_VERSION` (`2.3000.1055156383` in this release). Web recovery
+after 405 stays enabled; Mobile Primary retains the device app version. See
+[version precedence and reconnection](./concepts#whatsapp-version-and-reconnection).
+The custom VoIP plugin in `vendor/zapo-voip` remains unchanged; an SDK upgrade
+does not automatically implement new group or catalog endpoints.
 The SDK's forced Signal session rebuild option is not automatically enabled
 by the application. See [Recover a contact's encryption](./contacts#recover-contact-encryption)
 for the manual per-contact maintenance action.
+
+Redis/SQLite stores are pinned to **1.4.0**. This release adds `status` stanza
+ACKs, own-message addon fixes and Redis cleanup/TTL optimizations, with fallback
+for servers lacking GETEX/UNLINK. These complement the RPC improvement; they
+do not prove RAM savings for every production workload.
+
+Signal PQXDH requires server flags `pq_keys_upload` and
+`pq_1on1_message_enabled`, a compatible store and ML-KEM runtime. **Noise PQ
+stays off by default**: the application does not set `noisePq`. There is no new
+public Manager/ENV toggle. Persistent keys require compatible
+[backup/storage](./session-storage#zapo-113-and-post-quantum-keys).
+The SDK upgrade does not replace the custom VoIP plugin with upstream video
+features. Source: [Zapo 1.13.0](https://github.com/vinikjkkj/zapo/releases/tag/v1.13.0).
+
+## Initial connection recovery
+
+A recognized initial transport failure (such as connection timeout or network
+reset) retains one managed instance and schedules another attempt using the
+existing 1–60 second backoff. Initial callers still receive the original error;
+while waiting, operations requiring the client may receive
+`503 zapo_startup_recovery_pending`. This does not confirm an open connection
+or automatically replay any message.
+
+Every attempt revalidates registration, configuration, generation and lease.
+Suspension, removal, provider/identity changes and manual disconnect cancel
+recovery. If a previously paired account loses auth while waiting, recovery
+stops with `zapo_startup_recovery_auth_missing` instead of silently starting QR
+pairing. Unknown, configuration or cryptographic failures are not retried as
+network errors. Web version, 405 recovery and SDK PQ flags are unchanged.
+
+### Local bursts and Redis diagnostics
+
+Optional group-cache hydration uses batches of at most four mappings per
+invocation and yields between batches/groups. It rechecks socket, generation,
+store and cancellation before continuing, without changing auth/cryptography
+or restarting connections. Ten invocations may still issue forty concurrent
+writes; events for one session may also overlap. This is not a global
+per-session/worker quota or disk SLA.
+
+Redis health checks retain the 15s cadence and 200ms warning threshold, with
+one ping in flight. Slow/failure warnings add numeric fields `roundTripMs`,
+`intervalDelayMs`, `eventLoopWindowMaxMs`, `eventLoopUtilization` and
+`processCpuPercent`; unavailable telemetry is omitted. The local histogram
+uses 20ms resolution. Window metrics may include work before the ping: they
+support correlation, not exact attribution to server, network or scheduling.
+No new ENV, timeout or connection is introduced. An older warning without
+these fields does not prove Redis server slowness.
 
 Register a phone number with the Zapo engine, then request either a QR code or
 pairing code. Keep the same connection type until the session is deregistered.

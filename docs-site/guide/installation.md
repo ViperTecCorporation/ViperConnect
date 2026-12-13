@@ -1,5 +1,12 @@
 # Instalação
 
+> **Atualização de segurança operacional (12/12/2026):** as versões 4.0.48 e
+> 4.0.49 foram retiradas após instabilidade de sessões. A 4.0.49 também apresentou
+> falha de envio. O operador retornou à imagem 4.0.47. Não use 4.0.48/4.0.49 de
+> caches ou digests antigos; os aliases das imagens 4.0.49 foram removidos.
+> A descrição técnica dessa versão abaixo é histórica, não homologação.
+> Uma próxima imagem exige isolar a regressão e validar conexão/envio reais.
+
 Escolha o formato de implantação da Uno. A telefonia pode acompanhar a imagem
 única no Docker ou usar seu pacote nativo versionado separadamente. Os dois
 modos mantêm o mesmo contrato entre Uno e serviço VoIP.
@@ -64,6 +71,86 @@ Antes de integrar, confirme que a API responde em HTTPS, `/sessions` aceita o
 token, os volumes são persistentes e os workers necessários estão saudáveis.
 Telefonia e worker de vídeo podem ser validados separadamente do primeiro envio
 de texto.
+
+## Versão Web acompanha o SDK
+
+O padrão atual é `WA_VERSION` da Zapo instalada: **1.13.0** anuncia
+`2.3000.1055156383`. Novas atualizações da dependência acompanham o padrão
+do SDK, sem outra revisão fixa no ViperConnect. A recuperação 405 permanece
+ativa para Web; Mobile Primary mantém `deviceInfo.appVersion`.
+
+Override opcional no **worker Zapo** (não basta definir no container web):
+
+```yaml
+environment:
+  ZAPO_WEB_VERSION: "2.3000.1055156383"
+```
+
+Ausente/vazio usa o SDK. No Linux nativo, use a mesma ENV no serviço do worker.
+Recrie/reinicie o worker para ler uma ENV alterada. O valor salvo na sessão no
+Manager tem prioridade. Para seguir o SDK, deixe tanto esse campo quanto a ENV
+vazios; atualizar a dependência não apaga overrides existentes. Com recuperação
+ativa, a versão manual é inicial, não um pin absoluto. Veja
+[versão e reconexão](/guide/concepts#versão-whatsapp-e-reconexão).
+
+## Versão 4.0.50 — imagem unificada
+
+O checkout de release integra **Zapo 1.13.0**, stores Redis/SQLite **1.4.0**,
+plugin próprio **1.0.0-viper.7** e **VoIP 0.1.76** na revisão imutável
+`f7b12960dc3dd4b745caf0fe81296aebdfa13679`. As imagens de aplicação e documentação
+usam a tag `4.0.50`; disponibilidade depende do workflow concluído e do manifesto.
+Inclui RPC reutilizável/limitado, migração e backups PQ, confirmação de mídia
+por stream e atendimento WebRTC idempotente. Não publica ViperChat ou apps.
+Backup anterior e homologação real continuam necessários; após uso de PQ,
+downgrade de imagem não garante rollback. A publicação não atualiza a VPS.
+
+As versões 4.0.48/4.0.49 foram retiradas. A 4.0.50 acrescenta a correção do bloqueio
+de respostas IQ atrás de manutenção PQ/status, preservando os limites e a origem
+Noise, além da deduplicação de recuperação 405 e inicialização concorrente.
+O bloqueio foi reproduzido em DEV; isso não prova todos os episódios anteriores.
+Homologue uma sessão antes de ampliar o uso e retire hostpaths de código antigo
+que ocultem os componentes da imagem. Mais detalhes em
+[isolamento e diagnóstico](/guide/concepts#isolamento-e-diagnóstico-do-transporte).
+
+## Versão 4.0.46
+
+Integra **Zapo 1.12.2**, plugin **1.0.0-viper.7** e **VoIP 0.1.74**, fixado
+na revisão `3106becc02063c0aa556030540463e1cdbdafb16`. Inclui contagem do cache
+de contatos e replicação SQLite para ViperERP, backup em worker thread,
+recepção/webhook de sticker com áudio e chamadas/gravação/transferência cega
+entre ramais SIP e WebRTC. Envio de sticker com áudio permanece futuro.
+
+Use `ghcr.io/viperteccorporation/viperconnect:4.0.46` em todos os papéis da
+stack e `ghcr.io/viperteccorporation/viperconnect-docs:4.0.46` para o site.
+Antes de aplicar, confira os workflows e a
+[conferência dos 12 hostpaths de código](https://github.com/ViperTecCorporation/ViperConnect/blob/v4.0.46/docs/release-4.0.46.md).
+Essas correções estão no código da imagem nova: não a sobreponha com os
+overlays antigos. Preserve volumes SQLite, Redis e VoIP. Publicação não faz
+deploy, não instala o agente de controle de serviços e não homologa aparelhos.
+
+A imagem unificada 4.0.45 foi bloqueada pela validação de gravação antes da
+publicação. Use a 4.0.46: o backend opcional de histórico JSON no VoIP agora
+publica o arquivo completo por substituição atômica, sem expor escrita parcial
+às consultas. O backend padrão SQLite não usa essa escrita JSON.
+
+## Versão 4.0.44
+
+A 4.0.44 inicia com WhatsApp Web `2.3000.1054816457`, aceita override no Manager
+ou `ZAPO_WEB_VERSION` e habilita recuperação 405 da Zapo sem reconexão paralela.
+Mobile Primary mantém sua política e versão persistida, sem override Web. A verificação de
+backup SQLite usa readback por streaming, sem um segundo arquivo de restore;
+restauração real continua exigindo `quick_check`. O plugin VoIP `.7` melhora a
+seleção do dispositivo SRTP e inclui diagnóstico limitado, sem comprovar que
+todos os casos de silêncio estejam resolvidos.
+
+Integra Zapo **1.11.0**, plugin **1.0.0-viper.7** e serviço VoIP **0.1.72**,
+revisão imutável `5c1c3847feaa8f104140a94ffa00175e855a5746`. O serviço separado
+tem o mesmo runtime SIP/WebRTC/RTP da 0.1.71; a mudança SRTP está no worker.
+Veja as [notas da versão](https://github.com/ViperTecCorporation/ViperConnect/blob/v4.0.44/docs/release-4.0.44.md)
+e a [release](https://github.com/ViperTecCorporation/ViperConnect/releases/tag/v4.0.44).
+Publicar não faz deploy nem remove hostpaths. Antes de implantar, confira os
+workflows e retire de forma coordenada somente os overlays equivalentes já
+incorporados, preservando dados, backups e rollback.
 
 ## Versão 4.0.43
 

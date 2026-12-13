@@ -155,6 +155,20 @@ test('Redis writes have a strict buffer bound, expiration, request cancellation 
   expect(redis.sendCommand).toHaveBeenCalledTimes(1)
 })
 
+test('workload diagnostics stay in the latest sample/S3 index, never multiplied in the Redis ring buffer or chart rollups', async () => {
+  const sendCommand = jest.fn(async () => 0), store = new ResourceMetricsStore({ sendCommand })
+  const observed = { ...sample(), workload: { rpc: { pending: 2 }, storage: { operations: [] }, sql: { operations: [] }, coalescedReads: 0 } } as any
+  await store.save(observed)
+  const args: any = sendCommand.mock.calls[0][0]
+  expect(JSON.parse(args[6])).toHaveProperty('workload')
+  expect(JSON.parse(args.at(-1))).not.toHaveProperty('workload')
+  const { store: objectsStore, values } = objects(), archive = new ResourceArchive(objectsStore)
+  await archive.save([{ ...observed, workload: undefined }], observed)
+  expect(values.get(`index/${observed.id}.json`).sample).toHaveProperty('workload')
+  const hour = new Date(observed.t).toISOString().slice(0, 13)
+  expect(values.get(`${observed.id}/hours/${hour}.json`).points[0]).not.toHaveProperty('workload')
+})
+
 test('identical history requests share work and at most eight distinct queries run at once', async () => {
   let finish!: (value: ResourceSample[]) => void
   const buffer = jest.fn(() => new Promise<ResourceSample[]>(resolve => { finish = resolve }))

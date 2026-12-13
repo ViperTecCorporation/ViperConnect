@@ -25,6 +25,17 @@ test('cleanup registry excludes control/global keys and phone substrings while c
   expect(CLEAN_SOURCE_BATCH_LUA).toContain('"zapo-username-lid"')
 })
 
+test('PQ cleanup remains session-exact and covered by both fingerprint-protected Lua variants', () => {
+  for (const family of ['signal:kyberprekey', 'signal:kyberlr']) {
+    expect(isSessionSourceCleanupKey(`${prefix}${family}:${phone}:9`, phone, prefix)).toBe(true)
+    expect(isSessionSourceCleanupKey(`${prefix}${family}:${phone}`, phone, prefix)).toBe(true)
+    expect(isSessionSourceCleanupKey(`${prefix}${family}:${phone}0:9`, phone, prefix)).toBe(false)
+    expect(isSessionSourceCleanupKey(`other:${family}:${phone}:9`, phone, prefix)).toBe(false)
+    expect(CLEAN_SOURCE_BATCH_LUA).toContain(JSON.stringify(family))
+    expect(CLEAN_DEFERRED_SOURCE_BATCH_LUA).toContain(JSON.stringify(family))
+  }
+})
+
 test('cleanup deletes only fingerprinted allowlisted keys, verifies uploaded snapshot digest, and reports measured key memory', async () => {
   const f = fixture()
   for (const key of [`unoapi-message:${phone}:jid:id`, `unoapi-id:${phone}:provider`, `unoapi-config:${phone}`]) db.run('INSERT INTO uno_source_fingerprints VALUES (?,?,?,?)', [key, 'a'.repeat(40), null, Date.now()])

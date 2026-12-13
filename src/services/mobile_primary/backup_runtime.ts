@@ -10,7 +10,7 @@ import { BACKUP_MAX_BYTES, decryptMobileBackup, encryptMobileBackup, validateBac
 import { mobilePrimaryReady, mobilePrimaryServer } from './runtime_policy'
 import { requestRestoredConnection } from './restored_connection'
 import { mobileBackupDestinationHasKeys } from './backup_destination'
-import { assertRedisManualBackup, installedBackupVersion, type BackupZapoVersion } from './backup_compatibility'
+import { assertRedisManualBackup, installedBackupVersion, BACKUP_REDIS_STORE_VERSION, type BackupZapoVersion } from './backup_compatibility'
 
 export const COMMIT_MOBILE_BACKUP = `
 if redis.call('GET', KEYS[5]) ~= ARGV[5] then return 0 end
@@ -122,7 +122,7 @@ export async function createMobileBackupService() {
         for (let attempt = 0; attempt < 50 && await redis.exists(`unoapi-lease:zapo-session:${phone}`); attempt++) await new Promise(resolve => setTimeout(resolve, 200))
         return lock(redis, phone, async (_key, _token, renew) => {
           await drafts.get(id)
-          const snapshot: MobileBackupManifest = { version: 2, mode, zapo: version, redisStore: '1.3.0', prefix, createdAt: new Date().toISOString(), device: { phone, name: draft.name, platform: draft.platform, accountType: draft.accountType }, registration: backupRegistration(state), records: [] }
+          const snapshot: MobileBackupManifest = { version: 2, mode, zapo: version, redisStore: BACKUP_REDIS_STORE_VERSION, prefix, createdAt: new Date().toISOString(), device: { phone, name: draft.name, platform: draft.platform, accountType: draft.accountType }, registration: backupRegistration(state), records: [] }
           const epochKey = `mobile-primary:{v1}:companions:${id}`
           const epoch = await redis.get(epochKey)
           if (epoch) snapshot.companionEpoch = vault.open(epochKey, epoch)

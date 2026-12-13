@@ -3,6 +3,8 @@ node_modules/*
 dist/*
 yarn-error.log
 coverage/*
+# Accidental Node compile cache path; runtime-generated data is never source.
+/undefined/temp/v8-compile-cache/
 data/medias/*
 data/stores/*
 data/sessions/*
@@ -21,6 +23,9 @@ output/playwright/
 output/validation/
 # Preserved local deployment evidence, not source or release payload.
 output/hostpatch-recent-20261023/
+# Reversible production deployment packages remain local evidence, not source.
+output/hostpatch-session-liveness-20261213T031517Z/
+output/hostpatch-session-liveness-pictures-20261213T033914Z/
 lab/registration/node_modules/
 lab/registration/ipv6_relay.cjs
 lab/registration/ipv6_transport.cjs

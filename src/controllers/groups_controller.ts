@@ -19,6 +19,7 @@ import { Contact } from '../services/contact'
 import logger from '../services/logger'
 import { getConfig, getConfigDefault } from '../services/config'
 import { resolveWhatsAppEngine } from '../services/providers/provider_resolver'
+import { SendError } from '../services/send_error'
 
 const normalizeGroupJid = (input?: string): string => {
   return normalizeGroupId(`${input || ''}`)
@@ -156,10 +157,9 @@ const normalizeParticipantsCandidatesForBaileys = async (
   participants?: any,
   preferPhone = false,
 ): Promise<string[][]> => {
-  const normalized = await Promise.all(
-    (Array.isArray(participants) ? participants : []).map((participant) =>
+  const normalized = await mapWithConcurrency(
+    Array.isArray(participants) ? participants : [], GROUP_READ_CONCURRENCY, (participant) =>
       normalizeParticipantCandidatesForBaileysWithVerification(contact, phone, participant, preferPhone),
-    ),
   )
   return normalized.filter((candidates) => candidates.length > 0)
 }
@@ -331,16 +331,20 @@ const nowTimestamp = () => `${Math.floor(Date.now() / 1000)}`
 const GROUP_METADATA_REFRESH_THROTTLE_SECONDS = 60
 const GROUP_METADATA_REFRESH_TIMEOUT_MS = 5000
 const GROUP_PARTICIPANTS_NAME_LOOKUP_LIMIT = 100
-const GROUP_PARTICIPANTS_FORMAT_CONCURRENCY = 25
+// A legacy Redis helper becomes one owner RPC per key for SQLite sessions.
+// Leave capacity for the other reads of the same session; never raise RPC quotas.
+const GROUP_READ_CONCURRENCY = 4
 
 const mapWithConcurrency = async <T, R>(items: T[], concurrency: number, mapper: (item: T, index: number) => Promise<R>): Promise<R[]> => {
   const limit = Math.max(1, Math.floor(concurrency || 1))
   const results = new Array<R>(items.length)
   let nextIndex = 0
+  let failed = false
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (nextIndex < items.length) {
+    while (!failed && nextIndex < items.length) {
       const index = nextIndex++
-      results[index] = await mapper(items[index], index)
+      try { results[index] = await mapper(items[index], index) }
+      catch (error) { failed = true; throw error }
     }
   })
   await Promise.all(workers)
@@ -414,6 +418,11 @@ export class GroupsController {
 
   private async isBaileys(phone: string): Promise<boolean> {
     return resolveWhatsAppEngine((await this.getConfig(phone)).provider) === 'baileys'
+  }
+
+  private readFailure(res: Response, error: any) {
+    if (error instanceof SendError && error.code === 503) return res.status(503).json({ error: error.title })
+    return res.status(500).json({ error: error?.message || 'internal_error' })
   }
 
   private ensureMetaEnabled(res: Response): boolean {
@@ -533,7 +542,7 @@ export class GroupsController {
       ...(groupCreatedAt(group) ? { creation_timestamp: groupCreatedAt(group) } : {}),
     }
     if (includeParticipants) {
-      formatted.participants = await mapWithConcurrency(participantsRaw, GROUP_PARTICIPANTS_FORMAT_CONCURRENCY, (participant) =>
+      formatted.participants = await mapWithConcurrency(participantsRaw, GROUP_READ_CONCURRENCY, (participant) =>
         this.formatParticipant(phone, participant),
       )
     }
@@ -559,12 +568,12 @@ export class GroupsController {
       }
       const pattern = `${BASE_KEY}group:${phone}:*`
       const keys = [...((await redisKeys(pattern)) || [])].sort()
-      const cachedGroups = await Promise.all(
-        keys.map(async (key) => {
+      const cachedGroups = await mapWithConcurrency(
+        keys, GROUP_READ_CONCURRENCY, async (key) => {
           const groupJid = key.substring(`${BASE_KEY}group:${phone}:`.length)
           const group = await getGroup(phone, groupJid)
           return { groupJid, group }
-        }),
+        },
       )
       const filtered = search
         ? cachedGroups.filter(
@@ -572,8 +581,8 @@ export class GroupsController {
           )
         : cachedGroups
       const selected = filtered.slice(cursor, cursor + limit)
-      const groups = await Promise.all(
-        selected.map(async ({ groupJid, group }) => {
+      const groups = await mapWithConcurrency(
+        selected, GROUP_READ_CONCURRENCY, async ({ groupJid, group }) => {
           if (UNOAPI_META_GROUPS_ENABLED) return this.formatGroup(phone, groupJid, group)
           const participants = Array.isArray((group as any)?.participants) ? (group as any).participants : []
           return {
@@ -581,7 +590,7 @@ export class GroupsController {
             subject: `${(group as any)?.subject || ''}`,
             participantsCount: participants.length,
           }
-        }),
+        },
       )
       const nextCursor = cursor + selected.length < filtered.length ? `${cursor + selected.length}` : null
       const paging = {
@@ -599,7 +608,7 @@ export class GroupsController {
       }
       return res.json({ phone, groups })
     } catch (e) {
-      return res.status(500).json({ error: (e as any)?.message || 'internal_error' })
+      return this.readFailure(res, e)
     }
   }
 
@@ -661,11 +670,11 @@ export class GroupsController {
         description,
         ...(joinApprovalMode ? { join_approval_mode: req.body?.join_approval_mode } : {}),
         ...(code ? { invite_link: inviteLinkFromCode(code) } : {}),
-        participants: await Promise.all(
-          participants.map(async (participant, index) => ({
+        participants: await mapWithConcurrency(
+          participants, GROUP_READ_CONCURRENCY, async (participant, index) => ({
             ...(await this.formatParticipantReference(phone, participantInputs[index] || participant)),
             status: 'invited',
-          })),
+          }),
         ),
       })
     } catch (e) {
@@ -751,7 +760,7 @@ export class GroupsController {
       const includeParticipants = fields.includes('participants')
       return res.json(await this.formatGroup(phone, groupJid, group, includeParticipants))
     } catch (e) {
-      return res.status(500).json({ error: (e as any)?.message || 'internal_error' })
+      return this.readFailure(res, e)
     }
   }
 
@@ -783,7 +792,7 @@ export class GroupsController {
       if (UNOAPI_META_GROUPS_ENABLED) {
         const picture = await this.groupPicture(phone, groupJid, group)
         const includeParticipantPictures = queryBoolean(req.query.include_pictures)
-        const participants = await mapWithConcurrency(participantsRaw, GROUP_PARTICIPANTS_FORMAT_CONCURRENCY, (participant: any) =>
+        const participants = await mapWithConcurrency(participantsRaw, GROUP_READ_CONCURRENCY, (participant: any) =>
           this.formatParticipant(phone, participant, { includePicture: includeParticipantPictures, resolveName: resolveParticipantNames }),
         )
         return res.json({
@@ -798,7 +807,7 @@ export class GroupsController {
           total_participant_count: participantsRaw.length,
         })
       }
-      const participants = await mapWithConcurrency(participantsRaw, GROUP_PARTICIPANTS_FORMAT_CONCURRENCY, async (participant: any) => {
+      const participants = await mapWithConcurrency(participantsRaw, GROUP_READ_CONCURRENCY, async (participant: any) => {
         const { pnJid, waId, lid, responseJid } = await resolveParticipantIdentity(phone, participant)
         const resolvedName = resolveParticipantNames
           ? await resolveParticipantName(phone, participant, pnJid, lid)
@@ -821,7 +830,7 @@ export class GroupsController {
         participants,
       })
     } catch (e) {
-      return res.status(500).json({ error: (e as any)?.message || 'internal_error' })
+      return this.readFailure(res, e)
     }
   }
 
@@ -862,7 +871,7 @@ export class GroupsController {
         .map((participant) => normalizeParticipantJidForResponse(participant))
         .filter((participant) => !failed.includes(participant))
       const participantRefs = (
-        await Promise.all(participants.map((participant, index) => this.formatParticipantReference(phone, participantInputs[index] || participant)))
+        await mapWithConcurrency(participants, GROUP_READ_CONCURRENCY, (participant, index) => this.formatParticipantReference(phone, participantInputs[index] || participant))
       ).filter((_participant, index) => !failed.includes(normalizeParticipantJidForResponse(participants[index])))
       await this.emitManagementWebhook(phone, 'group_participants_update', {
         group_id: groupJid,
@@ -939,8 +948,8 @@ export class GroupsController {
       if (!phone) return res.status(400).json({ error: 'missing phone param' })
       if (!groupJid) return res.status(400).json({ error: 'missing groupId param' })
       const requests = await (this.ensureIncomingMethod('groupRequestParticipantsList') as any)(phone, groupJid)
-      const join_requests = await Promise.all(
-        (requests || []).map(async (item: any) => {
+      const join_requests = await mapWithConcurrency(
+        requests || [], GROUP_READ_CONCURRENCY, async (item: any) => {
           const jid = `${item?.jid || item?.id || item?.participant || ''}`.trim()
           const lid = participantLid(item, jid)
           let contactInfo: any
@@ -957,11 +966,11 @@ export class GroupsController {
             name,
             requested_at: `${item?.request_time || item?.requested_at || item?.t || ''}`,
           }
-        }),
+        },
       )
       return res.json({ group_id: groupJid, join_requests })
     } catch (e) {
-      return res.status(500).json({ error: (e as any)?.message || 'internal_error' })
+      return this.readFailure(res, e)
     }
   }
 
@@ -1002,7 +1011,7 @@ export class GroupsController {
         .map((participant) => normalizeParticipantJidForResponse(participant))
         .filter((participant) => !failed.includes(participant))
       const participantRefs = (
-        await Promise.all(participants.map((participant, index) => this.formatParticipantReference(phone, participantInputs[index] || participant)))
+        await mapWithConcurrency(participants, GROUP_READ_CONCURRENCY, (participant, index) => this.formatParticipantReference(phone, participantInputs[index] || participant))
       ).filter((_participant, index) => !failed.includes(normalizeParticipantJidForResponse(participants[index])))
       await this.emitManagementWebhook(phone, 'group_participants_update', {
         group_id: groupJid,

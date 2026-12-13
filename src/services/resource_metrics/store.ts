@@ -19,6 +19,7 @@ export class ResourceMetricsStore {
   }
   async save(sample: ResourceSample) {
     const body = JSON.stringify(sample)
+    const buffered = JSON.stringify({ ...sample, workload: undefined })
     if (body.length > 8192) throw new Error('resource_metrics_sample_too_large')
     const minute = Math.floor(sample.t / 60000) * 60000
     const result = await this.redis.sendCommand(['EVAL', `
@@ -27,11 +28,11 @@ export class ResourceMetricsStore {
       redis.call('ZREMRANGEBYSCORE',KEYS[2],'-inf',tonumber(ARGV[2])-604800000)
       redis.call('ZREMRANGEBYRANK',KEYS[2],0,-${COMPONENT_LIMIT + 1})
       redis.call('ZREMRANGEBYSCORE',KEYS[3],ARGV[4],ARGV[4])
-      redis.call('ZADD',KEYS[3],ARGV[4],ARGV[1])
+      redis.call('ZADD',KEYS[3],ARGV[4],ARGV[5])
       local removed=redis.call('ZREMRANGEBYRANK',KEYS[3],0,-${BUFFER_LIMIT + 1})
       redis.call('EXPIRE',KEYS[3],10800)
       return removed`, '3', this.prefix + 'latest:' + sample.id, this.prefix + 'nodes', this.prefix + 'buffer:' + sample.id,
-    body, `${sample.t}`, sample.id, `${minute}`])
+    body, `${sample.t}`, sample.id, `${minute}`, buffered])
     return Number(result)
   }
   async samples(): Promise<ResourceSample[]> {

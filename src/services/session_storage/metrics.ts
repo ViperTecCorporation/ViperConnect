@@ -54,7 +54,7 @@ export interface StorageMetricsRedis {
 function sessionFamily(key: string, phone: string, prefix: string): string | undefined {
   if (key.startsWith(prefix)) {
     const rest = key.slice(prefix.length)
-    const domains = ['appstate:idx:set', 'appstate:key:idx', 'signal:pk:avail', 'signal:pk:ids', 'msg:idx', 'sk:grp', 'signal:reg', 'signal:spk', 'signal:meta', 'signal:pk', 'signal:sess', 'signal:ident', 'appstate:key', 'appstate:col', 'appstate:idx', 'retry:out', 'retry:in', 'auth', 'sk', 'skd', 'privtoken', 'msg', 'contact', 'contact_pn', 'thread', 'panel', 'devlist', 'devlistalt', 'msgsecret', 'participants', 'chat_metadata']
+    const domains = ['appstate:idx:set', 'appstate:key:idx', 'signal:pk:avail', 'signal:pk:ids', 'msg:idx', 'sk:grp', 'signal:reg', 'signal:spk', 'signal:meta', 'signal:pk', 'signal:kyberprekey', 'signal:kyberlr', 'signal:sess', 'signal:ident', 'appstate:key', 'appstate:col', 'appstate:idx', 'retry:out', 'retry:in', 'auth', 'sk', 'skd', 'privtoken', 'msg', 'contact', 'contact_pn', 'thread', 'panel', 'devlist', 'devlistalt', 'msgsecret', 'participants', 'chat_metadata']
     const domain = domains.find(d => rest === `${d}:${phone}` || rest.startsWith(`${d}:${phone}:`))
     return domain ? `zapo/${domain}` : undefined
   }

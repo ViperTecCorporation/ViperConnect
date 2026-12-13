@@ -1,14 +1,15 @@
-import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { SessionSqliteBackups, snapshotSqlite, SqliteBackupManifest } from '../../src/services/session_storage/backup'
 import { assertSqliteWalSafeVersion } from '../../src/services/session_storage/sqlite_safety'
-import { decodeBackupStream } from '../../src/services/session_storage/backup_stream'
+import { decodeBackupStream, encodeBackupStream } from '../../src/services/session_storage/backup_stream'
 import { encryptSessionStream } from '../../src/services/session_transfer/archive_stream'
 
 const Database = module.require('node:sqlite').DatabaseSync
+const files: typeof import('node:fs/promises') = module.require('node:fs/promises')
 const phone = '999123456789', password = 'synthetic-backup-password'
 let directory: string, db: any
 beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'viper-backup-test-')); db = new Database(join(directory, 'session.sqlite')); assertSqliteWalSafeVersion(db.prepare('SELECT sqlite_version() AS version').get()?.version); db.exec('PRAGMA journal_mode=WAL'); db.exec('CREATE TABLE ids(provider TEXT PRIMARY KEY, uno TEXT, secret BLOB, expires_at INTEGER)'); db.prepare('INSERT INTO ids VALUES (?,?,?,?)').run('PROVIDER', 'UNO', Buffer.from([0, 255, 1]), 1999999999999) })
@@ -38,11 +39,21 @@ async function legacyArchive(f: ReturnType<typeof fixture>, manifest: SqliteBack
 
 test('actual online snapshot includes live WAL data and is independently readable', async () => {
   const output = join(directory, 'snapshot.sqlite')
-  await snapshotSqlite(join(directory, 'session.sqlite'), output)
+  const digest = await snapshotSqlite(join(directory, 'session.sqlite'), output)
+  const image = await readFile(output)
+  expect(digest).toEqual({ bytes: image.length, sha256: createHash('sha256').update(image).digest('hex') })
   const copy = new Database(output, { readOnly: true }), row = copy.prepare('SELECT * FROM ids').get()
   expect({ ...row, secret: Buffer.from(row.secret) }).toEqual({ provider: 'PROVIDER', uno: 'UNO', secret: Buffer.from([0, 255, 1]), expires_at: 1999999999999 }); copy.close()
   await expect(snapshotSqlite(join(directory, 'session.sqlite'), output)).rejects.toHaveProperty('code', 'EEXIST')
   await expect(snapshotSqlite(output, output)).rejects.toThrow('session_storage_snapshot_source_invalid')
+})
+
+test('control-plane changes detected after isolated snapshot still prevent upload and publication', async () => {
+  const f = fixture(), unchanged = jest.fn(async () => false)
+  await expect(f.service.backup({ ...f.input, validateSnapshot: unchanged })).rejects.toThrow('session_storage_backup_shared_state_changed')
+  expect(unchanged).toHaveBeenCalledTimes(1)
+  expect(f.store.save).not.toHaveBeenCalled(); expect(f.index.put).not.toHaveBeenCalled()
+  expect(db.prepare('SELECT provider FROM ids').get()?.provider).toBe('PROVIDER')
 })
 
 test('new unencrypted streaming backup/restore needs no key and preserves binary IDs/expiry and mobile companion metadata, offline only', async () => {
@@ -57,6 +68,20 @@ test('new unencrypted streaming backup/restore needs no key and preserves binary
   expect(result.autoConnect).toBe(false); expect(result.supplement).toEqual(supplement)
   const copy = new Database(path, { readOnly: true }); expect(copy.prepare('SELECT * FROM ids').get()).toEqual(db.prepare('SELECT * FROM ids').get()); copy.close()
   expect(f.index.put).toHaveBeenCalledTimes(1)
+})
+
+test('encrypted SQLite backup/restore preserves post-quantum keys, auth and counters byte-for-byte', async () => {
+  db.exec('CREATE TABLE signal_kyber_prekey(session_id TEXT,key_id INTEGER,pub_key BLOB,priv_key BLOB,signature BLOB,last_resort INTEGER); CREATE TABLE auth_credentials(session_id TEXT,server_static_pq_key BLOB); CREATE TABLE signal_meta(session_id TEXT,next_kyber_prekey_id INTEGER,pq_migrated INTEGER)')
+  db.prepare('INSERT INTO signal_kyber_prekey VALUES (?,?,?,?,?,?)').run(phone, 9, Buffer.alloc(1568, 1), Buffer.alloc(3168, 255), Buffer.alloc(64, 2), 1)
+  db.prepare('INSERT INTO auth_credentials VALUES (?,?)').run(phone, Buffer.alloc(800, 3))
+  db.prepare('INSERT INTO signal_meta VALUES (?,?,?)').run(phone, 12, 1)
+  const f = fixture(), manifest = await f.service.backup(f.input), path = join(directory, 'restored-pq.sqlite')
+  await f.service.restore({ phone, backupId: manifest.id, password, stagedPath: path })
+  const copy = new Database(path, { readOnly: true })
+  try {
+    for (const table of ['signal_kyber_prekey', 'auth_credentials', 'signal_meta']) expect(copy.prepare(`SELECT * FROM ${table}`).all()).toEqual(db.prepare(`SELECT * FROM ${table}`).all())
+    expect(copy.prepare('PRAGMA quick_check').get()?.quick_check).toBe('ok')
+  } finally { copy.close() }
 })
 
 test('failed upload is not published and does not delete an earlier successful backup', async () => {
@@ -83,6 +108,30 @@ test('readback transport failure does not publish a ready manifest', async () =>
   const f = fixture(); f.store.open.mockRejectedValueOnce(new Error('synthetic readback unavailable'))
   await expect(f.service.backup(f.input)).rejects.toThrow('synthetic readback unavailable')
   expect(f.index.put).not.toHaveBeenCalled()
+})
+
+test('releases the uploaded snapshot before readback and never creates a second SQLite image', async () => {
+  const f = fixture(), temporary = jest.spyOn(files, 'mkdtemp'), originalOpen = f.store.open.getMockImplementation()!
+  let backupDirectory = ''
+  f.store.open.mockImplementationOnce(async key => {
+    backupDirectory = await temporary.mock.results[0].value
+    const names = await readdir(backupDirectory)
+    expect(names).not.toContain('snapshot.sqlite'); expect(names).not.toContain('verified.sqlite')
+    return originalOpen(key)
+  })
+  f.index.put.mockImplementationOnce(async manifest => {
+    expect((await readdir(backupDirectory)).some(name => name === 'snapshot.sqlite' || name === 'verified.sqlite')).toBe(false)
+    f.manifests.set(manifest.id, manifest)
+  })
+  try {
+    const manifest = await f.service.backup(f.input)
+    expect(f.manifests.has(manifest.id)).toBe(true)
+    await expect(stat(backupDirectory)).rejects.toHaveProperty('code', 'ENOENT')
+    const destination = join(directory, 'independent-restore.sqlite')
+    await f.service.restore({ phone, backupId: manifest.id, stagedPath: destination })
+    const copy = new Database(destination, { readOnly: true })
+    try { expect(copy.prepare('SELECT * FROM ids').get()).toEqual(db.prepare('SELECT * FROM ids').get()) } finally { copy.close() }
+  } finally { temporary.mockRestore() }
 })
 
 test('restore rejects a different session, legacy wrong/missing key, truncated object and pre-existing destination', async () => {
@@ -122,4 +171,22 @@ test('backup refuses missing mobile registration, wrong backend and transitional
   await expect(f.service.backup({ ...f.input, storage: { ...f.input.storage, backend: 'redis' } })).rejects.toThrow('session_storage_backup_requires_sqlite')
   await expect(f.service.backup({ ...f.input, storage: { ...f.input.storage, state: 'migrating' } })).rejects.toThrow('session_storage_backup_requires_sqlite')
   expect(f.store.save).not.toHaveBeenCalled()
+})
+
+test('a non-SQLite source cannot reach upload/readback/publication', async () => {
+  const f = fixture(), invalid = join(directory, 'invalid-source.sqlite')
+  await writeFile(invalid, Buffer.from('synthetic non-SQLite source'))
+  await expect(f.service.backup({ ...f.input, path: invalid })).rejects.toThrow()
+  expect(f.store.save).not.toHaveBeenCalled(); expect(f.store.open).not.toHaveBeenCalled(); expect(f.index.put).not.toHaveBeenCalled()
+})
+
+test('actual restore still rejects a non-SQLite image even with matching size, SHA, metadata and valid footer', async () => {
+  const f = fixture(), good = await f.service.backup(f.input), data = Buffer.from('synthetic matching-digest non-database')
+  const manifest = { ...good, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') }
+  const meta = { kind: 'sqlite-session', version: 1, manifest, supplement: {} }, chunks: Buffer[] = []
+  for await (const chunk of encodeBackupStream(meta, (async function* () { yield { offset: 0, data: data.toString('base64') } })())) chunks.push(chunk)
+  f.objects.set(manifest.objectKey, Buffer.concat(chunks)); f.manifests.set(manifest.id, manifest)
+  const target = join(directory, 'invalid-restore.sqlite')
+  await expect(f.service.restore({ phone, backupId: manifest.id, stagedPath: target })).rejects.toThrow()
+  await expect(stat(target)).rejects.toHaveProperty('code', 'ENOENT')
 })

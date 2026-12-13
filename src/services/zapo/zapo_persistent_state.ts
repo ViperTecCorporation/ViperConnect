@@ -3,7 +3,7 @@ import type { WaStore } from 'zapo-js'
 import logger from '../logger'
 
 const preparations = new WeakMap<WaStore, () => Promise<void>>()
-const STATE_KEY = /^(?:signal:(?:reg|spk|meta|sess|ident|pk)|sk|skd|appstate:(?:key|col|idx)|privtoken):/
+const STATE_KEY = /^(?:signal:(?:reg|spk|meta|sess|ident|pk|kyberprekey|kyberlr)|sk|skd|appstate:(?:key|col|idx)|privtoken):/
 
 /** SCAN/PERSIST only: no values read, no keys recreated, no cache TTLs changed. */
 export async function persistZapoState(redis: Pick<Redis, 'scan' | 'pipeline'>, prefix: string) {

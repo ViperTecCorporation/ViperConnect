@@ -6,7 +6,7 @@ import { SessionStorageDescriptor, SessionStorageError, StorageProgress, validat
 import { isRetainedSessionControlKey, isSessionCompatibilityDataKey, SESSION_COMPATIBILITY_DATA_FAMILIES } from './source_scope'
 import { migrationCompletionKey, migrationCompletionLock } from './migration_completion'
 
-const NATIVE = ['auth', 'signal:reg', 'signal:spk', 'signal:meta', 'signal:pk', 'signal:pk:ids', 'signal:pk:avail', 'signal:sess', 'signal:ident', 'sk', 'sk:grp', 'skd', 'appstate:key', 'appstate:key:idx', 'appstate:col', 'appstate:idx', 'appstate:idx:set', 'privtoken', 'msg', 'msg:idx', 'contact', 'contact_pn', 'thread', 'panel', 'retry:out', 'retry:in', 'msgsecret', 'participants', 'devlist', 'devlistalt', 'chat_metadata']
+const NATIVE = ['auth', 'signal:reg', 'signal:spk', 'signal:meta', 'signal:pk', 'signal:pk:ids', 'signal:pk:avail', 'signal:kyberprekey', 'signal:kyberlr', 'signal:sess', 'signal:ident', 'sk', 'sk:grp', 'skd', 'appstate:key', 'appstate:key:idx', 'appstate:col', 'appstate:idx', 'appstate:idx:set', 'privtoken', 'msg', 'msg:idx', 'contact', 'contact_pn', 'thread', 'panel', 'retry:out', 'retry:in', 'msgsecret', 'participants', 'devlist', 'devlistalt', 'chat_metadata']
 const COMPATIBILITY = SESSION_COMPATIBILITY_DATA_FAMILIES
 
 export function isSessionSourceCleanupKey(key: string, phone: string, prefix: string) {

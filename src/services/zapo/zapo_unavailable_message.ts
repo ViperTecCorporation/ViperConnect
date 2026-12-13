@@ -1,4 +1,4 @@
-export type ZapoUnavailableKind = 'view_once' | 'hosted' | 'bot' | 'other'
+export type ZapoUnavailableKind = 'view_once' | 'hosted' | 'bot' | 'sender_drop' | 'other'
 
 type ZapoUnavailableEvent = {
   key: object
@@ -11,6 +11,7 @@ const STUB_PARAMETER_BY_KIND: Record<ZapoUnavailableKind, string> = {
   view_once: 'view_once_unavailable',
   hosted: 'hosted_message_unavailable',
   bot: 'hosted_message_unavailable',
+  sender_drop: 'hosted_message_unavailable',
   other: 'hosted_message_unavailable',
 }
 

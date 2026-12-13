@@ -8,6 +8,30 @@ Esta implementação está em validação no desenvolvimento. Publicar código o
 documentação não migra as sessões de produção. Não há failover automático de
 um arquivo SQLite local para outro servidor.
 
+## Zapo 1.13 e chaves pós-quânticas
+
+O checkout atualizado usa Zapo **1.13.0**, store-redis **1.4.0** e store-sqlite
+**1.4.0**, com a mesma conexão Node SQLite/writer da Uno e sem aumentar caches.
+O SDK aplica migrations aditivas `0021` (prekeys Kyber, contador e flag) e
+`0022` (chave estática PQ de auth). Não remove dados clássicos nem gera novo
+pareamento só por atualizar o pacote. Migrações são executadas pelo worker dono.
+
+A conversão Redis → SQLite inclui chaves Kyber de uso único e last-resort,
+contador/flag, sessões clássicas e `lid_pq`, e `serverStaticPqKey`. Usa apenas
+o snapshot capturado, sem GETEX/PERSIST na origem, sem consumir prekeys e sem
+rejuvenescer registros vencidos. Índices derivados são reconstruídos pelos
+stores oficiais. Dados incompletos falham antes de promover a migração.
+A limpeza continua exigindo fingerprints, lease/geração e backup verificado;
+a estimativa Redis inclui as famílias novas sem ler seu conteúdo.
+
+Backups SQLite preservam os bytes novos no arquivo. Os formatos Redis manuais
+aceitam **1.13.0/1.4.0** e os pares legados auditados (Zapo 1.9.0, 1.11.0,
+1.12.0, 1.12.1 ou 1.12.2 com store 1.3.0); outras combinações são recusadas.
+Arquivos novos não são anunciados como importáveis por imagens antigas.
+Após estabelecer sessões PQ, não há garantia de rollback por simples downgrade:
+preserve backup íntegro anterior e valide compatibilidade, sem apagar chaves
+ou executar duas instâncias da conta. Não há deploy/migração automática da VPS.
+
 ## Explorar e manter os dados da sessão
 
 Para a base de telefonia, use o fluxo separado de
@@ -124,6 +148,21 @@ um volume que já contenha bancos. Se já houver uma raiz persistente, mantenha
 o caminho e o mount correspondentes em vez de criar outro volume vazio.
 Aplique a configuração ao worker e confira sua capacidade no painel. Preserve
 também o serviço Redis e sua `REDIS_URL`, mesmo com as três ENVs acima.
+
+### Atualizar instalações antigas sem mudar a identidade
+
+Na 4.0.51, `UNOAPI_SERVER_NAME` ausente ou vazio usa `server_1`, como o
+roteamento já fazia. Isso corrige uma inconsistência antiga: a guarda SQLite
+exigia a ENV explícita mesmo quando o restante do processo já usava esse padrão.
+Não é uma ENV nova exigida pela atualização. Espaços/nome inválido continuam
+rejeitados. `UNOAPI_STORAGE_WORKER_ID` é opcional; se existir, deve ser igual ao
+nome do servidor. Não crie um alias diferente para "consertar" a conexão.
+
+Esse padrão não adota um dono persistido como `worker_1` ou outro nome: preserve
+o `UNOAPI_SERVER_NAME` real desse worker e a afinidade das filas. Em múltiplos
+workers/servidores, configure nomes estáveis explicitamente. Preserve também
+backend, volume e raiz SQLite existentes; a atualização não move bancos,
+renomeia donos, gera QR ou faz fallback de uma sessão SQLite para Redis.
 
 Administrador: **Sessão → Visão geral → Armazenamento da sessão**:
 
@@ -517,28 +556,104 @@ ação explícita com autorização e política de backup.
 
 ### Manutenção e tarefas interrompidas
 
-O worker dono executa manutenção na inicialização e a cada 60 segundos, sem
-sobrepor ciclos. Cada sessão SQLite elegível recebe orçamento de até 500 linhas
-expiradas por passagem. Sessões de outro dono, fixtures, tarefas com lock e
-trabalhos/eventos em andamento são ignorados. Auth, Signal e demais chaves
+O worker dono inicia a manutenção após 60 segundos e a repete a cada 60 segundos,
+sem sobrepor ciclos. Cada sessão SQLite elegível recebe orçamento de até 500
+**candidatos examinados**, não apenas linhas apagadas. As consultas usam páginas
+por índice/keyset antes de filtrar o escopo, incluindo no orçamento registros
+protegidos. Há rotação entre tabelas e passagem de controle ao event loop entre
+sessões; clientes ainda conectando/em recuperação não disputam a poda.
+Sessões de outro dono, fixtures, tarefas com lock e trabalhos/eventos em andamento
+são ignorados. Auth, Signal e demais chaves
 criptográficas não entram na poda; tombstones e a política de retenção são
 preservados. Não há `VACUUM` automático: páginas liberadas podem ser reutilizadas
 pelo SQLite, mas isso não promete arquivo menor nem RAM devolvida ao sistema.
 
-O mesmo coordenador inspeciona transições interrompidas e journals pendentes.
-Essa rotina de reconciliação não conecta, reenvia, promove arquivos ou exclui
-a origem; a retomada e limpeza de migrações com backup já verificado são o
-fluxo separado descrito acima. A reconciliação só pode reparar
-metadados quando identidade, geração, arquivos e lease permitem uma conclusão
-segura. Origem Redis sem comprovação de integridade, arquivo promovido ou fase
-ambígua permanece em `recovery_required`, com ação de conferência explícita.
-Falha de limpeza após cutover continua exigindo a finalização verificada da
-origem. GETs do painel apenas leem os recibos; consultar o estado não inicia
-manutenção ou recuperação.
+Os recibos acrescentam `candidateBudget`, `examinedCompatibility`,
+`examinedNative`, `totalExamined` e `candidateBudgetReached`; os campos antigos
+de exclusões são preservados. Cursores locais por conexão/geração avançam mesmo
+sem exclusões e voltam ao início após uma passagem. Reiniciar repete trabalho,
+não perde dados; a limpeza de um acervo grande pode precisar de muitos ciclos.
+Esse orçamento não é um prazo rígido: uma operação, lock ou fsync do SQLite
+ainda pode demorar conforme o disco. O ensaio sintético não mede disco frio.
+
+O coordenador também inspeciona transições interrompidas e journals pendentes.
+Essa rotina não conecta, reenvia, promove arquivos ou exclui a origem; retomada
+e limpeza de migrações com backup verificado usam o fluxo separado descrito acima.
+Metadados só são reparados quando identidade, geração, arquivos e lease permitem
+conclusão segura. Situação ambígua permanece em `recovery_required`. GETs do
+painel apenas leem recibos, sem iniciar manutenção ou recuperação.
+
+### Concorrência das leituras RPC
+
+Grupos e participantes limitam o enriquecimento a quatro tarefas por requisição.
+As leituras remotas SQLite têm uma admissão compartilhada: até quatro ativas por
+fila/sessão e 32 no processo, reduzidas quando os tetos `AMQP_RPC_MAX_*` forem
+menores. O máximo retido é 128 pedidos (64 por fila/sessão), 32 KiB de JSON por
+entrada e 4 MiB no conjunto; são limites de pedidos serializados, não do RSS.
+Não há nova ENV nem aumento do limite do transporte.
+
+A espera consome o prazo original de leitura de 15 segundos. Saturação retorna
+`503 session_storage_busy`; expiração retorna
+`503 session_storage_request_expired`, sem publicar o trabalho ainda aguardando.
+`compat.get` e `compat.keys` também são leituras com prazo e deduplicação de
+pedidos idênticos em andamento. Nos GETs de grupos, detalhes, participantes e
+solicitações, esses erros são `{ "error": "codigo" }`, nunca uma lista vazia.
+Mutações não entram nessa fila e não são repetidas automaticamente; resultado
+incerto continua exigindo conferência. Configurações de transporte com apenas
+uma vaga não conseguem reservar outra simultânea para mutações.
+
+Em cache miss de foto de grupo, a leitura normal `groupProfilePicture` também
+usa a admissão compartilhada, agora no escopo da fila incoming da sessão.
+Pedidos idênticos em andamento são unidos; só a espera/timeout do solicitante
+tem prazo de 15s. Um trabalho já publicado pode terminar depois desse prazo
+ou dos 5s de espera opcional do controller: não há cancelamento nem reenvio.
+Forçar refresh e outras mutações mantêm seu caminho anterior. Falha de foto
+opcional pode omitir a imagem sem transformar a lista inteira em erro.
 
 ## Backup e recuperação
 
 ### Consumo de memória no backup
+
+Os backups de sessões são serializados no processo proprietário: chamadas
+automáticas, manuais e de migração passam pela mesma fila, uma sessão por vez.
+Isso não limita o uso total de RAM do worker nem impede outro worker de cuidar
+dos backups das suas próprias sessões.
+
+### CPU e responsividade durante o backup
+
+A cópia consistente do SQLite, o `quick_check` do snapshot e o cálculo do
+SHA-256 são executados em uma thread auxiliar, sem executar SQL pesado no
+event loop que atende mensagens, chamadas e heartbeats. A validação SQLite de
+uma restauração real usa o mesmo executor. O arquivo continua em disco: somente
+caminhos internos, fases, tempos e o digest atravessam a fronteira da thread;
+nenhuma base completa, credencial Redis/S3 ou conexão WhatsApp é transferida.
+
+Há no máximo uma operação SQLite pesada por processo proprietário, com até
+32 operações admitidas incluindo a atual. A thread compilada tem orçamento de
+heap JS de 64 MiB; suas conexões privadas usam cache SQLite de 1 MiB e mmap
+desativado. Esses limites não são um teto da RAM nativa, do cgroup ou do cache
+de arquivos do Linux, nem uma limitação de CPU do container. Não requer novo
+serviço, volume ou ENV. A thread não herda ENVs ou preloads do processo.
+No modo fonte (desenvolvimento/testes), o cache em disco do carregador
+TypeScript fica desativado para não deixar arquivos temporários no projeto.
+
+Falha ao iniciar, crash, mensagem inválida ou prazo de 15 minutos excedido
+falham de forma fechada (`session_storage_unavailable`), sem fallback de SQL
+para a thread principal. O prazo solicita encerramento; limpeza e a próxima
+operação aguardam a saída confirmada, inclusive se uma chamada nativa ainda
+estiver terminando. O recibo de backup só é publicado após o readback completo.
+Os logs `SESSION_SQLITE_BACKUP_PHASE` e `SESSION_SQLITE_BACKUP_FINISHED` mostram
+ID de trabalho, operação, fases, tempos e sucesso, sem caminhos ou credenciais.
+
+Ensaio sintético: após compilar o runtime, execute
+`node scripts/verify-session-backup-responsiveness.cjs 128`. Compara os mesmos
+passos locais antes/depois do isolamento, mede intervalos de um heartbeat
+sintético, confere igualdade de bytes/SHA-256 e abre o SQLite resultante de forma
+independente. Usa apenas bancos artificiais de 16–256 MiB, sem Redis, S3 ou
+WhatsApp, e remove o próprio diretório temporário. Isso não comprova áudio real
+nem elimina a necessidade de monitorar CPU, disco, swap e timeouts em produção.
+
+### Streaming e cache de arquivos
 
 O worker faz o snapshot SQLite em disco e lê blocos de 256 KiB. O arquivo é
 codificado por frames limitados e enviado ao S3 por multipart com uma parte de
@@ -552,9 +667,29 @@ buffer do Node. O Linux pode manter páginas de snapshots/arquivos temporários
 no cache, contabilizadas no cgroup do worker. Compare RSS/heap/buffers do
 processo com `file`/`inactive_file`/`anon`, swap e eventos OOM; não trate todo o
 cgroup como heap, nem todo cache inativo como memória livre garantida.
-Temporários são fechados e removidos ao concluir ou falhar. A validação por
-readback permanece obrigatória; finalização da origem pode exigir outra
-verificação antes de apagar chaves Redis. Não há limpeza global de cache do SO.
+Depois do upload completo, o snapshot temporário é removido **antes** de baixar
+o objeto para validação. O readback valida por streaming o formato, metadados,
+offsets, tamanho e SHA-256 de todos os bytes contra o manifesto local. Não cria
+um segundo `verified.sqlite`: o snapshot original já passou pelo `quick_check`
+do SQLite e o hash confirma que a imagem recuperada é idêntica. Um erro impede
+`ready` e preserva o recibo anterior. O formato `.viperstorage` não muda.
+
+Uma restauração real continua reconstruindo o arquivo e executando o
+`quick_check` antes de aceitá-lo; não aceita um banco apenas porque o hash de
+um arquivo enviado pelo operador está correto. A finalização de migração pode
+exigir outra restauração/fingerprint antes de apagar chaves Redis. Temporários
+são fechados e removidos ao concluir ou falhar. Não há limpeza global de cache
+do SO, exigência de root ou garantia de um teto fixo de RAM: snapshot, bancos
+ativos e restauração real ainda podem aquecer o cache do kernel.
+
+Comparação sintética local: `node scripts/verify-session-backup-cache.cjs 128`.
+Exige a imagem e o volume compilado do laboratório Docker. Compara o código da
+tag `v4.0.43` com o build local, usando banco artificial, armazenamento HTTP
+isolado e restauração independente nos dois casos. Não usa sessões nem S3 reais
+e remove apenas seus containers/rede. O padrão é 128 MiB (máximo 256 MiB) para
+preservar a folga do DEV compartilhado. Observe o pico **da verificação** e o
+pico do backup inteiro separadamente; tamanho do banco e redução nessa fixture
+não são uma garantia de consumo para produção ou para outro tamanho de banco.
 
 ### Pelo painel, sem terminal
 
@@ -728,7 +863,8 @@ pública de download.
 
 O pacote inclui banco, cópia da configuração da sessão e, no
 Mobile Primary, suplemento de registro/dispositivos. Só é publicado como `ready`
-após leitura de volta e restauração verificada do objeto S3. A configuração é
+após validar o snapshot SQLite e confirmar por leitura de volta que o objeto
+S3 contém exatamente a mesma imagem e os mesmos metadados. A configuração é
 material de recuperação: o restore offline não reaplica tokens, webhooks, donos
 ou conexão automática. Arquivos de mídia continuam no S3; chaves próprias do
 Mobile Primary ou de outros serviços exigem guarda segura independente quando
