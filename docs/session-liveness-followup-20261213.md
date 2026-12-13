@@ -215,9 +215,10 @@ falhado no mesmo commit/tag. A correção determinística do harness é commitad
 em `mobile-primary` depois da tag; não altera seus fontes/runtime nem a move.
 A única reexecução (attempt2) também falhou no mesmo assert dos dez turnos,
 sem outro teste falho:519 suítes/5.566 casos aprovados,um caso falho. O build
-da aplicação permaneceu bloqueado; **não existe imagem de aplicação4.0.51
-publicada por esta tarefa**. Não foi criada uma GitHub Release pública e não
-houve nova tentativa às cegas, bypass de teste ou mudança da tag.
+da aplicação permaneceu bloqueado; **naquela primeira tentativa não existia
+imagem de aplicação4.0.51 publicada por esta tarefa**. Não foi criada uma
+GitHub Release pública e não houve nova tentativa às cegas, bypass de teste
+ou mudança da tag.
 
 A manutenção determinística está no commit `e3ef94f0` do branch; o runtime,
 scripts de build, SDK, VoIP, dependências e frontend permanecem idênticos aos
@@ -251,6 +252,64 @@ estático desse arquivo; a montagem foi corrigida e a suíte inteira repetida,
 sem modificar o teste/produto por esse erro de preparação. Contêineres/probes
 descartáveis foram removidos automaticamente; o resumo foi preservado aqui.
 
-Os novos workflows e digests serão conferidos separadamente; uma imagem
-documental publicada não comprova a aplicação. Produção permanece sem
-atualização por esta tarefa.
+Nova referência remota conferida: anotação
+`9d9b62326dfca02f8469df37b8bdd6b787cf3ec7`, commit efetivo
+`85d36ceaec6841ccda607ae9b0ce8adc2439eedd`. Novos workflows: aplicação
+<https://github.com/ViperTecCorporation/ViperConnect/actions/runs/49092631024>
+e documentação
+<https://github.com/ViperTecCorporation/ViperConnect/actions/runs/49092631082>.
+O CI da nova aplicação já confirmou 520 suítes/5.568 testes aprovados,
+5 suítes/42 casos opcionais preservados, sem falhas; 125,336s.
+
+A documentação concluiu em 4min50s e publicou
+`ghcr.io/viperteccorporation/viperconnect-docs:4.0.51`, digest
+`sha256:b35ec92ad5a31748f91d1dd5ebc90276593fd7cb1435b31565dddb05c434edef`.
+Manifests Linux amd64/arm64 e revisão OCI de ambos conferidos contra o commit
+novo. As entradas unknown/unknown são attestations; o digest documental
+anterior foi preservado.
+
+A aplicação foi publicada no mesmo commit como
+`ghcr.io/viperteccorporation/viperconnect:4.0.51`, digest do índice
+`sha256:bb3cb1f5a3961cd79b485d37f62076d8d0ea37a3efe7c3c6f46631d0ba6b8d46`
+(ID do pacote 1756572775). Os manifests Linux amd64
+`sha256:aee304260ca807716beadafe7534e45f472137e22f175b18b0178b10a229e293`
+e arm64
+`sha256:66d13bca8ed3522f68a9c1e3fb83e47b4f2eaeb61975882aa73e0f57577530e7`
+contêm versão OCI 4.0.51, revisão principal `85d36cea...` e revisão VoIP
+`f7b12960dc3dd4b745caf0fe81296aebdfa13679`, conferidas individualmente.
+
+Pull pelo digest e execução independente do checker na imagem amd64 aprovaram:
+aplicação 4.0.51, Zapo 1.13.0, ambos stores 1.4.0, VoIP 0.1.76/revisão correta e
+dezenove componentes de liveness verificados. Contêiner descartável sem rede,
+read-only, 256MiB/1CPU, sem volumes, credenciais ou bootstrap da aplicação;
+removido automaticamente. A imagem obtida é um entregável/cache, não foi
+implantada. Nenhum serviço ou sessão real foi iniciado.
+
+O novo workflow da aplicação concluiu **success** em 13/12/2026 às 09:58:42Z:
+job de testes 3min17s e build integrado 28min51s, sem falhas. A documentação
+também concluiu **success**. O aviso do runner sobre actions ainda declaradas
+Node20, executadas em Node24, não bloqueou os jobs; não foram trocadas actions
+ou dependências durante esta refeitura. O resumo do verificador independente
+é uma prova de empacotamento, não substitui as suítes comportamentais nem
+homologação prolongada de chamadas/sessões reais.
+
+Logs finais do build confirmam execução real, não apenas uma etapa em cache,
+do checker em Linux amd64 (step108) e arm64 (step145): ambos emitiram
+`integratedRuntime: verified`, os dezenove componentes e os pins conferidos
+acima. A etapa `Validate exact telephony source` terminou com 590 testes VoIP
+aprovados, 3 opcionais ignorados e zero falhas/cancelamentos, sobre 593 totais.
+Nenhuma anotação `##[error]` no log do build. A extração reteve somente esses
+campos/contagens, sem expor logs brutos ou ENVs.
+
+Na atualização manual, não executar os `rollback.sh` dos pacotes antigos:
+eles restauram o Compose anterior e são destinados à reversão do hostpatch,
+não à atualização de imagem. Retirar somente os binds incorporados, preservando
+dados, âncoras, ENVs, outros patches e os pacotes de rollback. Nesta etapa de
+publicação não houve SSH nem nova consulta/modificação de produção; as amostras
+de produção acima são históricas, não uma conferência live da nova imagem.
+
+GitHub Release criada após essas conferências:
+<https://github.com/ViperTecCorporation/ViperConnect/releases/tag/v4.0.51>.
+Este registro final e as notas com digests são uma atualização documental
+pós-tag do branch; não recompilam nem movem novamente a tag/imagens, cuja
+fonte efetiva permanece `85d36ceaec6841ccda607ae9b0ce8adc2439eedd`.
