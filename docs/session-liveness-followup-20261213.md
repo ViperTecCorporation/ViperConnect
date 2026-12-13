@@ -191,7 +191,7 @@ que listas condicionais sejam idênticas ou somar casos repetidos.
 
 ### Publicação e manutenção do teste assíncrono
 
-Tag imutável `v4.0.51`, fonte `8232eeb6`, enviada após a validação acima.
+Primeira referência `v4.0.51`, fonte `8232eeb6`, enviada após a validação acima.
 Workflows: aplicação
 <https://github.com/ViperTecCorporation/ViperConnect/actions/runs/49069447829>
 e documentação
@@ -224,4 +224,33 @@ scripts de build, SDK, VoIP, dependências e frontend permanecem idênticos aos
 da tag. Para incluir o teste corrigido no workflow da publicação é necessária
 uma decisão do operador: autorizar substituir a tag4.0.51 ainda sem imagem da
 aplicação (a imagem documental já existe), ou publicar nova versão4.0.52
-preservando as referências existentes. A publicação aguarda essa direção.
+preservando as referências existentes. A publicação aguardou essa direção.
+
+### Refazimento excepcional autorizado da 4.0.51
+
+Após esse bloqueio, o usuário respondeu explicitamente **"Refaz a 4.0.51"**.
+Essa é uma autorização específica para substituir a referência desta versão
+e reconstruir aplicação/documentação com o harness corrigido, não uma licença
+para sobrescrever outras tags publicadas. Nenhuma imagem da aplicação4.0.51
+havia sido publicada e nenhuma GitHub Release pública havia sido criada.
+
+A anotação antiga (`f016d4733f3a9b3f205b01f10dab9f05b8bcfc9f`) e seu commit
+efetivo (`8232eeb6ed62b928a5349d00bb94d762a4f6fd10`) são preservados na referência
+local `refs/archive/releases/v4.0.51-before-reforge-20261213`. O digest documental
+anterior permanece registrado acima e não é apagado. A substituição remota usa
+lease explícita contra a anotação antiga, para não sobrescrever uma alteração
+concorrente inesperada. Fontes/runtime/SDK/VoIP continuam iguais; a nova tag
+inclui a correção determinística do teste e o registro histórico da autorização.
+
+Antes da substituição, a suíte Linux completa com coverage e apenas testes
+versionados concluiu com **520 suítes/5.568 testes aprovados**, zero falhas,
+5 suítes/42 casos opcionais preservados;263,732s. Docker sem rede,2CPU/2GiB,
+fontes/configurações read-only e sem volumes/credenciais de sessões reais.
+Uma primeira montagem do harness omitia `.gitattributes` e falhou no teste
+estático desse arquivo; a montagem foi corrigida e a suíte inteira repetida,
+sem modificar o teste/produto por esse erro de preparação. Contêineres/probes
+descartáveis foram removidos automaticamente; o resumo foi preservado aqui.
+
+Os novos workflows e digests serão conferidos separadamente; uma imagem
+documental publicada não comprova a aplicação. Produção permanece sem
+atualização por esta tarefa.
