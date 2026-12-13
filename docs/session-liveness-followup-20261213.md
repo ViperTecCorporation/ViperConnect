@@ -179,8 +179,11 @@ Postman e validação documental passaram (69 páginas/181 caminhos/229 operaç�
 Fonte principal commitada/enviada como `91323d2a`. Validação Linux/VoIP/build
 multiarquitetura, sem push de imagem ou movimentação de aliases:
 <https://github.com/ViperTecCorporation/ViperConnect/actions/runs/49066737570>.
-O job de testes passou; build e publicação pela tag ainda serão conferidos.
-Uma execução iniciada não é tratada como imagem publicada.
+Validação concluída com sucesso: testes Linux, testes VoIP/source guard e
+build integrado amd64/arm64. O job de build levou 28min57s. O modo de validação
+não publicou imagens nem moveu aliases; a publicação normal pela tag é etapa
+separada e será conferida no registro. Uma execução iniciada não é tratada
+como imagem publicada.
 
 CI Linux confirmou 520 suítes/5.567 testes aprovados,42 opcionais preservados.
 Contagens por plataforma/comando são registradas separadamente, sem assumir
