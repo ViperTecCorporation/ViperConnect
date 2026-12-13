@@ -113,6 +113,12 @@ Não há nova promessa anti-duplicação para resultados incertos. Tratamento
 definitivo exige evidência de fase/aceite por operação e reconciliação; permanece
 pendente, sem relaxar criptografia/permissões ou reenviar filas antigas.
 
+Releitura final encontrou mais quatro tentativas às 04:23:18Z–04:26:18Z,
+também com o texto/hash exatos desse 403 e a mesma cadeia de consulta de
+metadata no envio; oito ocorrências no total desde o início do worker.
+Não foram quedas de transporte nem erros RPC/SQLite. Não se afirma que são a
+mesma operação/grupo, pois nenhum corpo da fila foi lido para estabelecer isso.
+
 ## Empacotamento e atualização posterior
 
 O diretório local `_build/voip-service` continha VoIP 0.1.56 e herdava o Git
@@ -175,3 +181,7 @@ multiarquitetura, sem push de imagem ou movimentação de aliases:
 <https://github.com/ViperTecCorporation/ViperConnect/actions/runs/49066737570>.
 O job de testes passou; build e publicação pela tag ainda serão conferidos.
 Uma execução iniciada não é tratada como imagem publicada.
+
+CI Linux confirmou 520 suítes/5.567 testes aprovados,42 opcionais preservados.
+Contagens por plataforma/comando são registradas separadamente, sem assumir
+que listas condicionais sejam idênticas ou somar casos repetidos.
