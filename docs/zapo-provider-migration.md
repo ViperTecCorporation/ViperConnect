@@ -1,5 +1,19 @@
 # Transicao incremental Baileys -> Zapo
 
+## Consolidação de liveness 4.0.51
+
+A 4.0.51 incorpora os hostpatches de recuperação inicial, poda SQLite com
+orçamento de candidatos e admissão compartilhada de leituras RPC/fotos. Acrescenta
+hidratação de grupos em lotes com yield, identidade SQLite padrão coerente com
+`server_1` e diagnóstico local do ping Redis, sem atualizar SDK/stores/VoIP ou
+alterar versão Web/PQ. O build valida a origem VoIP imutável e os módulos finais.
+
+Erro de metadata de grupo 403 não é prova de ausência de publicação: o SDK pode
+produzi-lo antes ou depois de um ACK. Nenhum classificador terminal por texto
+foi incorporado. Provas, pendências, observação de produção versus DEV, canário
+e atualização manual estão em
+[continuação da investigação](session-liveness-followup-20261213.md).
+
 ## Recuperacao automatica do transporte
 
 A versão Web passa por `VIPERCONNECT_ZAPO_CONNECTION_POLICY`, cujo padrão é

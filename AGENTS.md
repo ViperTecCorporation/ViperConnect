@@ -160,3 +160,17 @@ A rota `GET /{phone}/contacts` lista o cache de contatos da sessao Zapo com pagi
 - `username` deve ser incluido como campo opcional assim que a Zapo passar a fornecer ou sincronizar esse dado no store;
 - `username` complementa a identidade e nunca deve substituir `user_id` ou `phone_number`;
 - toda alteracao de normalizacao, paginacao ou username exige teste de service e teste da rota HTTP.
+
+## Repositorio e origem da imagem integrada
+
+- Comandos `gh` deste checkout devem usar explicitamente
+  `--repo ViperTecCorporation/ViperConnect`. O repositorio upstream/fork configurado
+  no CLI nao e prova do destino; confirme o repositorio antes de disparar workflow,
+  criar release ou consultar/publicar pacotes. Nao opere no upstream por engano.
+- Antes de compilar a imagem integrada, valide o checkout VoIP com
+  `scripts/check-integrated-build-context.mjs` e a revisao imutavel configurada
+  no workflow. Uma pasta copiada em `_build` pode herdar o Git do pai e conter
+  fontes antigas; `git -C <pasta> rev-parse HEAD` sozinho nao comprova sua origem.
+- Nao sobrescreva uma tag semantica publicada para incorporar hostpatches. Use
+  uma nova versao, confira o runtime efetivo e retire somente os binds de codigo
+  ja incorporados na imagem, preservando dados, outros patches e rollback.

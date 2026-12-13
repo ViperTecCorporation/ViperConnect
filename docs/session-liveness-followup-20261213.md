@@ -17,6 +17,12 @@ em compilação, nem online com entrega/áudio confirmados.
 
 - Worker iniciado às 03:22:45Z; dez sessões abriram até 03:23:02Z. Às 04:10:11Z
   as dez seguiam online, sem outra sessão offline e com dez leases válidas.
+- Conferência final às 04:36:39Z: dez online/dez leases, sem outra sessão offline;
+  aproximadamente 74 minutos desde o início do worker. Últimos recibos de
+  manutenção até 58ms/500 candidatos. Web 420/420 e broker661/661 RPCs concluídas,
+  sem rejeições/falhas/timeouts/pendências ou erros SQL/storage nos processos
+  atuais. Worker com cerca de275MiB na amostra; carga/RAM não são comparadas a
+  outro período como se fossem um benchmark controlado.
 - Na amostra 04:15:11Z, Web 357/357 RPCs e broker 374/374 concluídas, sem
   rejeições, falhas, timeouts ou pendências. SQL/storage sem erro nas métricas
   dos processos atuais. Não usar métricas de contêineres antigos como atuais.
@@ -72,7 +78,11 @@ Um descritor persistido `owner=worker_1` exige o worker real `worker_1`:
 ganham acesso local ao arquivo. Volume, permissões, engine, papel do processo,
 backend, lease e geração continuam validados. Mount/permissões Linux foram
 simulados nos novos testes; nenhum banco real foi migrado por esses ensaios.
-Sete suítes focadas passaram 68/68.
+Sete suítes focadas passaram 68/68. Complemento com imagem Linux atualizada,
+usuário UID1000 e bind persistente descartável na raiz Docker padrão: capacidade
+SQLite/padrão sqlite confirmados sem as duas ENVs de identidade, com engine
+nativa real. O probe de escrita foi removido pelo próprio teste; nenhum banco
+real de sessão foi aberto.
 
 ### Cache de grupos e ping Redis
 
@@ -116,9 +126,35 @@ telemetria, Zapo1.13.0, stores1.4.0 e VoIP0.1.76/revisão correta.
 Uma preparação do canário DEV foi bloqueada ANTES de conectar/enviar:
 `viperconnect-mobile-lab-storage-tools:dev` ainda tinha SDK1.12.0/stores1.3.0 e
 1.2.0, incompatíveis com o guard atual. Não se removeu a guarda. Uma imagem
-Linux de testes foi reconstruída dos pins atuais. O canário real é limitado à
+Linux de testes foi reconstruída dos pins atuais. A extração local levou cerca
+de seis minutos, mas concluiu sem reiniciar o Docker ou parar outras stacks.
+O canário real é limitado à
 sessão DEV já autorizada, um destinatário explícito, um texto e um documento
-sintético fixo. Resultado incerto não autoriza repetir envios.
+sintético fixo. Resultado incerto não autoriza repetir envios. Com SDK1.13.0,
+stores1.4.0 e o guard V2 conferidos, ficou conectado por 302,890s, com uma
+abertura e 29 keepalives bem-sucedidos; texto/documento foram aceitos em
+703/789ms e ambos receberam `delivered`. Uma única observação de estado online,
+sem reconexão nessa janela. SDK/stores reais, sem bootstrap completo RabbitMQ
+nem teste de recepção de conteúdo novo enviado pelo usuário. Flags PQ vieram
+desativadas nessa conta; não foram forçadas/desabilitadas pelo teste e não há
+homologação nova de interoperabilidade PQ real.
+
+Repetição sintética sobre o compilado final e dependências Linux atuais:
+dez ClientZapo/SQLite/SDK reais, perfil Web, trinta rodadas por sessão,
+300 envios e 300 recebimentos correlacionados, dez online, zero retorno
+prematuro, dez uploads de prekeys PQ e quinze keepalives; 22,651s. Flags PQ
+ativas/observadas no peer sintético, mas o peer usa Signal clássico:
+`peerPqInteroperability=false`. Sem rede externa, contas reais, bootstrap
+completo de worker ou RPC Rabbit real. O relatório não mistura essa prova
+com a conta real que recebeu flags PQ desativadas do servidor.
+
+As imagens locais `viperconnect-mobile-lab:dev` e
+`viperconnect-mobile-lab-storage-tools:dev` foram atualizadas para SDK1.13.0 e
+stores1.4.0; os aliases `pre-4.0.51-20261213` preservam as imagens anteriores.
+Somente o compilador DEV foi recriado para alinhar dependências/artefatos.
+Worker, Web e broker de contas reais DEV não foram iniciados, evitando ativar
+uma sessão compartilhada com produção. ViperChat DEV, Redis e Rabbit existentes
+não foram recriados. Isso não é um deploy de produção nem substitui o build CI.
 
 Na atualização manual de produção, conferir a imagem/digest e os módulos
 antes de retirar somente os binds dos dois hostpatches desta correção.
@@ -127,7 +163,15 @@ de rollback, restaurar auth/SQLite ou purgar filas para atualizar código.
 
 ## Validação final e publicação
 
-Em andamento: suíte completa por plataforma, canário DEV com pins corretos,
-build/checagem da imagem integrada e workflows de release/documentação.
-Este item será fechado com resultados e referências verificadas, sem chamar
-um workflow iniciado de publicação concluída.
+Suíte Windows: 520 suítes/5.572 testes aprovados; instalador Linux separado
+8/8 em Docker sem rede,768MiB/1CPU. Depois, um teste aditivo do modo CI sem
+publicação foi incluído e a suíte correspondente passou 14/14; não se somam
+os treze casos já presentes duas vezes. Os 42 opcionais/5 suítes desativadas
+permanecem. TypeScript runtime/frontend, ESLint, grafo Zapo-only, OpenAPI,
+Postman e validação documental passaram (69 páginas/181 caminhos/229 operações).
+
+Fonte principal commitada/enviada como `91323d2a`. Validação Linux/VoIP/build
+multiarquitetura, sem push de imagem ou movimentação de aliases:
+<https://github.com/ViperTecCorporation/ViperConnect/actions/runs/49066737570>.
+O job de testes passou; build e publicação pela tag ainda serão conferidos.
+Uma execução iniciada não é tratada como imagem publicada.
