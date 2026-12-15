@@ -1,9 +1,9 @@
-import { ApiError } from '../core/api.js?v=4.0.51-ac3f82c0';
-import { escapeHtml as e } from '../core/html.js?v=4.0.51-ac3f82c0';
-import { renderModal } from '../components/modal.js?v=4.0.51-ac3f82c0';
-import { renderMobileBackup, downloadMobileBackup, mobileBackupError, manualBackupNeedsStorage, renderSqliteBackupAlternative, isSqliteStorageBackup, transferMobileBackup } from './mobile_backup.js?v=4.0.51-ac3f82c0';
-import { uploadSessionRestore } from './session_restore_upload.js?v=4.0.51-ac3f82c0';
-import { SessionStorageImport } from './session_storage_import.js?v=4.0.51-ac3f82c0';
+import { ApiError } from '../core/api.js?v=4.0.51-589a8a7c';
+import { escapeHtml as e } from '../core/html.js?v=4.0.51-589a8a7c';
+import { renderModal } from '../components/modal.js?v=4.0.51-589a8a7c';
+import { renderMobileBackup, downloadMobileBackup, mobileBackupError, manualBackupNeedsStorage, renderSqliteBackupAlternative, isSqliteStorageBackup, transferMobileBackup } from './mobile_backup.js?v=4.0.51-589a8a7c';
+import { uploadSessionRestore } from './session_restore_upload.js?v=4.0.51-589a8a7c';
+import { SessionStorageImport } from './session_storage_import.js?v=4.0.51-589a8a7c';
 const base = '/manager/session-transfers';
 export async function isStreamSessionBackup(file) {
     const header = (await file.slice(0, 1024).text()).split('\n')[0];

@@ -11,6 +11,8 @@ const setup = () => {
   return panel
 }
 describe('Messages panel lifecycle and pending sends', () => {
+  beforeEach(() => { (globalThis as any).window = { matchMedia: () => ({ matches: false }) } })
+  afterEach(() => { delete (globalThis as any).window })
   test('fixture message send and media download stop before issuing any API request', async () => {
     const panel = setup(); panel.fixture = true
     panel.api.sessionMessageMedia = jest.fn()
@@ -24,6 +26,46 @@ describe('Messages panel lifecycle and pending sends', () => {
     panel.close()
     expect(socket.emit).toHaveBeenCalledWith('messages:unsubscribe'); expect(socket.disconnect).toHaveBeenCalled()
     expect(panel.phone).toBe(''); expect(panel.messages).toEqual([]); expect(panel.drafts.size).toBe(0)
+  })
+  test('returning to the list preserves the original conversation draft, not an empty conversation', async () => {
+    const panel = setup()
+    await panel.action({ dataset: { chat: 'back' } })
+    expect(panel.drafts.get('123@lid')).toBe('hello'); expect(panel.selected).toBe(''); expect(panel.draft).toBe('')
+    await panel.select('123@lid')
+    expect(panel.draft).toBe('hello'); expect(panel.drafts.has('')).toBe(false)
+  })
+  test('switching between conversations retains independent drafts', async () => {
+    const panel = setup()
+    await panel.select('456@lid'); panel.draft = 'other draft'
+    await panel.select('123@lid'); expect(panel.draft).toBe('hello')
+    await panel.select('456@lid'); expect(panel.draft).toBe('other draft')
+  })
+  test('closing clears recipient, composition, deferred renders and editor references', () => {
+    const panel = setup()
+    Object.assign(panel, { recipient: 'private recipient', newConversation: true, composing: true,
+      deferredRender: jest.fn(), renderFocus: { element: 'private element' }, reply: { text: 'private quote' } })
+    panel.close()
+    expect(panel.draft).toBe(''); expect(panel.recipient).toBe(''); expect(panel.newConversation).toBe(false)
+    expect(panel.reply).toBeUndefined(); expect(panel.composing).toBe(false)
+    expect(panel.deferredRender).toBeUndefined(); expect(panel.renderFocus).toBeUndefined()
+  })
+  test('outer rendering is deferred while the user composes a character', () => {
+    const panel = setup(); panel.composing = true; const render = jest.fn()
+    expect(panel.prepareRender(render)).toBe(false)
+    expect(panel.deferredRender).toBe(render); expect(render).not.toHaveBeenCalled()
+  })
+  test('starting a conversation reads the preserved recipient state', async () => {
+    const panel = setup(); panel.recipient = '+55 (11) 00000-0999'
+    await panel.action({ dataset: { chat: 'start' } })
+    expect(panel.selected).toBe('5511000000999@s.whatsapp.net')
+    expect(panel.api.request).not.toHaveBeenCalled()
+  })
+  test('sending clears saved text so reopening does not restore an already submitted draft', async () => {
+    const panel = setup(); panel.drafts.set(panel.selected, 'stale text')
+    await panel.send()
+    expect(panel.drafts.has(panel.selected)).toBe(false); expect(panel.draft).toBe('')
+    await panel.action({ dataset: { chat: 'back' } }); await panel.select('123@lid')
+    expect(panel.draft).toBe('')
   })
   test.each([401, 403])('revoked HTTP %s removes cached history from the DOM', status => {
     const panel = setup(); const node = panel.node

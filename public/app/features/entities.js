@@ -1,7 +1,7 @@
-import { renderAvatar } from '../components/avatar.js?v=4.0.51-ac3f82c0';
-import { icon } from '../components/icons.js?v=4.0.51-ac3f82c0';
-import { escapeHtml } from '../core/html.js?v=4.0.51-ac3f82c0';
-import { t } from '../core/i18n.js?v=4.0.51-ac3f82c0';
+import { renderAvatar } from '../components/avatar.js?v=4.0.51-589a8a7c';
+import { icon } from '../components/icons.js?v=4.0.51-589a8a7c';
+import { escapeHtml } from '../core/html.js?v=4.0.51-589a8a7c';
+import { t } from '../core/i18n.js?v=4.0.51-589a8a7c';
 export const CONTACT_SEARCH_MIN_LENGTH = 3;
 const contactUsername = (contact) => {
     const username = `${contact.username || ''}`.trim().replace(/^@/, '');

@@ -1,5 +1,5 @@
-import { ApiError } from '../core/api.js?v=4.0.51-ac3f82c0';
-import { escapeHtml } from '../core/html.js?v=4.0.51-ac3f82c0';
+import { ApiError } from '../core/api.js?v=4.0.51-589a8a7c';
+import { escapeHtml } from '../core/html.js?v=4.0.51-589a8a7c';
 export function manualBackupNeedsStorage(error) {
     if (!(error instanceof ApiError))
         return false;

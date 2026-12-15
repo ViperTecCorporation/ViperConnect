@@ -1,5 +1,21 @@
 # Messages
 
+## Typing in the messages panel
+
+History, status and avatar updates preserve editing fields, the new conversation
+recipient, focus and text selection. On mobile, returning to the list and
+reopening a conversation restores that conversation's text draft. Drafts live
+only in this tab's memory: leaving the messages area, changing sessions or losing
+permission clears them. There is no persistent browser storage or automatic
+send. Sending moves the text from the editor into a pending send; failures still
+require explicit retry.
+
+Outer page renders wait for text composition (IME) to finish; this does not block
+session exit or access revocation. Attachments and quoted replies are not part
+of drafts restored when returning to the list. No new permissions, environment
+variables or API changes. Mobile validation uses a Chromium viewport; physical
+Android/iOS keyboard checks are still required.
+
 ## Send acceptance does not depend on the auxiliary copy
 
 The Zapo worker queues provider acceptance before media caching/echo work.

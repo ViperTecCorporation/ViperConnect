@@ -1,5 +1,5 @@
-import { escapeHtml, safeImageUrl } from '../core/html.js?v=4.0.51-ac3f82c0';
-import { icon } from './icons.js?v=4.0.51-ac3f82c0';
+import { escapeHtml, safeImageUrl } from '../core/html.js?v=4.0.51-589a8a7c';
+import { icon } from './icons.js?v=4.0.51-589a8a7c';
 export const renderAvatar = (picture, label, kind = 'contact') => {
     const src = safeImageUrl(picture);
     if (src) {

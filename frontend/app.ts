@@ -2291,6 +2291,7 @@ export class ViperConnectApp {
 
   private render(): void {
     if (!this.api.getToken() || this.tab !== 'messages' || this.view !== 'dashboard' || !this.selectedPhone) this.messages?.close()
+    else if (this.messages?.prepareRender?.(() => this.render()) === false) return
     if (!this.api.getToken() || this.tab !== 'profile' || this.view !== 'dashboard') this.ownProfile?.reset()
     if (this.view !== 'dashboard' || this.tab !== 'devices' || !this.selectedPhone || !this.api.getToken()) this.mobileCompanions?.reset()
     if (!this.api.getToken()) {

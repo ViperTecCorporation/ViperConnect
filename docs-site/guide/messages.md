@@ -1,5 +1,21 @@
 # Envio de mensagens
 
+## Digitação no painel de mensagens
+
+Atualizações de histórico, status e fotos preservam os campos de edição, o
+destinatário de uma nova conversa, o foco e a seleção do texto. No celular,
+voltar à lista e reabrir a conversa recupera o rascunho de texto daquela conversa.
+Os rascunhos ficam somente na memória desta aba: sair da área de mensagens,
+trocar de sessão ou perder permissão limpa esses dados. Não há armazenamento
+persistente no navegador nem envio automático. Ao enviar, o texto sai do editor
+e passa ao envio pendente; falhas continuam exigindo reenvio explícito.
+
+O redesenho externo da página aguarda o término de uma composição de texto
+(IME); isso não bloqueia a saída da sessão nem a revogação de acesso. Anexos e
+respostas citadas não fazem parte dos rascunhos recuperados ao voltar à lista.
+Não há novas permissões, ENVs ou mudanças no contrato da API. A validação mobile
+usa viewport Chromium; ainda requer conferência em teclado físico Android/iOS.
+
 ## Aceite do envio não depende da cópia auxiliar
 
 No worker Zapo, a confirmação de aceite é enfileirada antes do cache/eco de

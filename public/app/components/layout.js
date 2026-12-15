@@ -1,6 +1,6 @@
-import { icon } from './icons.js?v=4.0.51-ac3f82c0';
-import { escapeHtml } from '../core/html.js?v=4.0.51-ac3f82c0';
-import { getLocale, t } from '../core/i18n.js?v=4.0.51-ac3f82c0';
+import { icon } from './icons.js?v=4.0.51-589a8a7c';
+import { escapeHtml } from '../core/html.js?v=4.0.51-589a8a7c';
+import { getLocale, t } from '../core/i18n.js?v=4.0.51-589a8a7c';
 const renderVersionStatus = (status) => {
     const installed = status.installed_version ? `v${status.installed_version.replace(/^v/i, '')}` : t('Versão');
     if (status.status === 'update_available') {
