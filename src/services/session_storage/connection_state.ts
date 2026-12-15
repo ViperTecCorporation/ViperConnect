@@ -1,8 +1,10 @@
 import { SessionStorageDescriptor, SessionStorageRedis, validateSessionPhone, validateStorageDescriptor, SessionStorageError } from './types'
+import { SESSION_CONFIG_JSON_LUA } from '../session_config_json'
 
 /** Connection events, not a queued reload or UI poll, update the descriptor.
  * The active socket's lease + immutable storage identity fence stale callbacks. */
 export const OWNED_SQLITE_CONNECTION_STATE_LUA = `
+${SESSION_CONFIG_JSON_LUA}
 if redis.call('GET',KEYS[3])~=ARGV[1] then return 0 end
 local raw=redis.call('GET',KEYS[1]); if not raw then return 0 end
 local cfg=cjson.decode(raw); local s=cfg.sessionStorage
@@ -10,7 +12,7 @@ if cfg.provider~='zapo' or cfg.server~=ARGV[2] or not s or s.backend~='sqlite' o
 if (ARGV[5]=='online' or ARGV[5]=='connecting') and (cfg.autoConnect~=true or cfg.sessionStorageUnlinked==true or cfg.mobilePrimaryDeleting==true) then return 0 end
 if ARGV[5]=='online' then s.state='active'
 elseif ARGV[5]=='offline' or ARGV[5]=='disconnected' then s.state='offline' end
-redis.call('SET',KEYS[1],cjson.encode(cfg)); redis.call('SET',KEYS[2],ARGV[5])
+redis.call('SET',KEYS[1],encode_session_config(cfg)); redis.call('SET',KEYS[2],ARGV[5])
 redis.call('PUBLISH','unoapi-status:update',ARGV[6]); return 1`
 
 export async function publishOwnedSqliteConnectionState(redis: SessionStorageRedis, phone: string, storage: SessionStorageDescriptor,

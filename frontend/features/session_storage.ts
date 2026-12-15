@@ -9,6 +9,9 @@ export interface SessionStorageStatus {
   owner?: string | { workerId?: string; serverId?: string }
   state: string
   generation: number
+  storageId?: string
+  unlinked?: boolean
+  deletion?: { available: boolean }
   autoConnect?: boolean
   connectionStatus?: string
   restoreUpload?: { available: boolean }
@@ -28,7 +31,7 @@ export interface SessionStorageTask {
   id: string; phone: string; kind?: string; operation?: string
   status: 'queued' | 'running' | 'succeeded' | 'ready' | 'failed' | 'interrupted'
   phase?: string; progress?: number | { phase?: string }; error?: string
-  result?: { autoConnect?: boolean; reconnect?: { status: 'pending' | 'requested' | 'skipped' | 'failed'; reason?: string };
+  result?: { deleted?: boolean; autoConnect?: boolean; reconnect?: { status: 'pending' | 'requested' | 'skipped' | 'failed'; reason?: string };
     sourcePreserved?: boolean; sourceCleanup?: { status?: 'pending' | 'running' | 'ready' | 'diverged' | 'failed'; error?: string } }
 }
 export interface SessionStorageMetrics {
@@ -57,6 +60,10 @@ const restoring = (task: SessionStorageTask) => ['restore', 'restore-upload'].in
 const MAX_RESTORE_UPLOAD_BYTES = 256 * 1024 * 1024
 
 export function storageTaskError(code: string | undefined, fallback: string) {
+  if (code === 'session_storage_delete_requires_unlinked') return 'Desconecte a sessão e aguarde ficar offline, sem tarefas, antes de excluir.'
+  if (code === 'session_storage_delete_primary_forbidden') return 'Remova primeiro o dispositivo principal pelo fluxo próprio.'
+  if (code === 'session_storage_delete_files_invalid') return 'Os arquivos ou a identidade do SQLite não puderam ser validados. Confira o volume no worker antes de retomar.'
+  if (code === 'session_storage_delete_conflict') return 'A configuração, a reserva ou uma tarefa mudou. A exclusão não foi confirmada; consulte o estado antes de retomar.'
   if (code === 'session_storage_worker_migration_busy') return 'Já há uma migração em andamento neste worker. Aguarde a cópia e a validação do backup terminarem para tentar novamente. Esta sessão não foi pausada.'
   if (code === 'session_storage_active_calls') return 'Há uma ligação ou operação VoIP em andamento. A migração não começou e a ligação foi preservada. Aguarde encerrar para tentar novamente.'
   if (code === 'session_storage_voip_gate_required') return 'Atualize o worker e o plugin VoIP antes de migrar. A sessão não foi desconectada.'
@@ -66,7 +73,7 @@ export function storageTaskError(code: string | undefined, fallback: string) {
 /** Page-local view. POSTs are never retried: ambiguous results require consultation. */
 export class SessionStoragePanel {
   phone = ''; modal = false; busy = false; error = ''; notice = ''; confirmed = false
-  restoreMode = false
+  restoreMode = false; deleteMode = false
   status?: SessionStorageStatus
   task?: SessionStorageTask
   metrics?: SessionStorageMetrics
@@ -79,7 +86,7 @@ export class SessionStoragePanel {
   private polls = 0
   private readonly expanded = new Set<string>()
   readonly explorer: SessionStorageExplorer
-  constructor(private readonly api: ApiClient, private readonly render: () => void, private readonly pollLimit = 120, private readonly metricsActive = () => true) { this.explorer = new SessionStorageExplorer(api, render) }
+  constructor(private readonly api: ApiClient, private readonly render: () => void, private readonly pollLimit = 120, private readonly metricsActive = () => true, private readonly onDeleted: (phone: string) => Promise<void> = async () => {}) { this.explorer = new SessionStorageExplorer(api, render) }
 
   reset() {
     this.explorer.reset()
@@ -87,7 +94,7 @@ export class SessionStoragePanel {
     if (this.timer) clearTimeout(this.timer)
     if (this.metricsTimer) clearTimeout(this.metricsTimer)
     this.metricsTimer = undefined; this.metrics = undefined; this.metricsError = ''
-    this.timer = undefined; this.phone = ''; this.modal = false; this.busy = false; this.confirmed = false; this.restoreMode = false
+    this.timer = undefined; this.phone = ''; this.modal = false; this.busy = false; this.confirmed = false; this.restoreMode = false; this.deleteMode = false
     this.status = undefined; this.task = undefined; this.error = ''; this.notice = ''; this.polls = 0
     this.backupFiles = undefined; this.backupsLoading = false; this.backupDownloading = false; this.backupsError = ''
     this.expanded.clear()
@@ -136,7 +143,7 @@ export class SessionStoragePanel {
   private schedule(revision: number) {
     if (!pending(this.task) || revision !== this.revision || this.timer) return
     if (this.polls >= this.pollLimit) {
-      this.notice = 'A tarefa continua pendente. A consulta automática foi pausada; use Atualizar tarefa. Não solicite outra migração ou backup.'
+      this.notice = 'A tarefa continua pendente. A consulta automática foi pausada; use Atualizar tarefa. Não solicite outra migração, backup ou exclusão.'
       this.render(); return
     }
     this.timer = setTimeout(() => {
@@ -156,6 +163,12 @@ export class SessionStoragePanel {
       this.task = task; this.error = ''
       if (task.status === 'failed' || task.status === 'interrupted') this.error = storageTaskError(task.error, 'A tarefa falhou ou foi interrompida. Consulte o estado antes de tentar novamente.')
       else if (task.status === 'succeeded' || task.status === 'ready') {
+        if (task.operation === 'delete') {
+          if (task.result?.deleted !== true) throw new Error('A exclusão não foi confirmada pelo worker.')
+          this.modal = false; this.deleteMode = false; this.metrics = undefined; this.status = undefined
+          this.notice = 'Sessão SQLite excluída. Backups e mídias no S3 foram preservados.'
+          await this.onDeleted(phone); return
+        }
         this.notice = (task.kind || task.operation) === 'backup' ? 'Backup concluído pelo worker. Consulte o destino e a política de retenção.'
           : restoring(task) ? 'Restauração concluída pelo worker. Nenhuma conexão foi solicitada; confirme o estado da sessão.' : 'Migração concluída pelo worker. Consulte a conexão e valide o funcionamento.'
         await this.load(phone)
@@ -201,8 +214,8 @@ export class SessionStoragePanel {
       finally { if (revision === this.revision) { this.backupDownloading = false; this.render() } }
       return
     }
-    if (action === 'storage-close') { this.explorer.reset(); this.modal = false; this.confirmed = false; this.restoreMode = false; this.render(); return }
-    if (action === 'storage-open' || action === 'storage-restore-open') { await this.load(phone); this.confirmed = false; this.restoreMode = action === 'storage-restore-open'; this.modal = true; this.render(); return }
+    if (action === 'storage-close') { this.explorer.reset(); this.modal = false; this.confirmed = false; this.restoreMode = false; this.deleteMode = false; this.render(); return }
+    if (action === 'storage-open' || action === 'storage-restore-open' || action === 'storage-delete-open') { if (this.busy || pending(this.task)) return; await this.load(phone); this.confirmed = false; this.restoreMode = action === 'storage-restore-open'; this.deleteMode = action === 'storage-delete-open'; this.modal = true; this.render(); return }
     if (action === 'storage-refresh') { await this.load(this.phone); return }
     if (action === 'storage-task') {
       if (this.timer) clearTimeout(this.timer)
@@ -226,10 +239,15 @@ export class SessionStoragePanel {
     const revision = this.revision, phone = this.phone
     this.error = ''; this.notice = ''; this.confirmed = data.get('confirm') === 'on'
     if (!this.status || !phone || data.get('confirm') !== 'on') { this.error = 'Consulte o armazenamento e confirme a operação.'; this.render(); return }
-    if (['migrating', 'restoring', 'backing_up'].includes(this.status.state)) { this.error = 'Há uma operação em andamento nesta sessão.'; this.render(); return }
+    if (['migrating', 'restoring', 'backing_up'].includes(this.status.state) || this.status.state === 'deleting' && form !== 'storage-delete') { this.error = 'Há uma operação em andamento nesta sessão.'; this.render(); return }
     if (form === 'storage-migrate' && this.status.backend !== 'redis') { this.error = 'A sessão já utiliza SQLite.'; this.render(); return }
     if (form === 'storage-migrate' && !this.status.capability?.sqliteAvailable) { this.error = 'Configure e valide o volume persistente e as variáveis do worker antes de migrar.'; this.render(); return }
-    if (!['storage-migrate', 'storage-backup', 'storage-restore-upload'].includes(form)) return
+    if (!['storage-migrate', 'storage-backup', 'storage-restore-upload', 'storage-delete'].includes(form)) return
+    const deleting = form === 'storage-delete'
+    if (deleting && (!this.status.deletion?.available || data.get('phone') !== phone || data.get('deleteHistory') !== 'on'
+      || data.get('storageId') !== this.status.storageId || Number(data.get('generation')) !== this.status.generation)) {
+      this.error = 'Confirme o número exato e a exclusão do histórico. Atualize o estado se o armazenamento mudou.'; this.render(); return
+    }
     let archive: File | undefined
     if (form === 'storage-restore-upload') {
       if (!storageRestoreAvailable(this.status, this.task)) { this.error = 'A restauração exige sessão explicitamente offline, reconexão automática desativada e autorização do worker.'; this.render(); return }
@@ -243,17 +261,24 @@ export class SessionStoragePanel {
     try {
       const task = archive ? await this.api.request<SessionStorageTask>(`${path(phone)}/restore-upload?confirm=true&mode=offline`, {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archive,
-      }) : await this.api.request<SessionStorageTask>(`${path(phone)}/${form === 'storage-migrate' ? 'migrations' : 'backups'}`, {
-        method: 'POST', body: JSON.stringify(form === 'storage-migrate' ? { target: 'sqlite', confirm: true } : { confirm: true }),
+      }) : await this.api.request<SessionStorageTask>(`${path(phone)}/${deleting ? 'deletions' : form === 'storage-migrate' ? 'migrations' : 'backups'}`, {
+        method: 'POST', body: JSON.stringify(deleting ? { phone, storageId: this.status.storageId, generation: this.status.generation, confirm: true, deleteHistory: true } : form === 'storage-migrate' ? { target: 'sqlite', confirm: true } : { confirm: true }),
       })
       if (revision !== this.revision) return
       if (!task?.id || task.phone !== phone) throw new Error('A resposta não identifica uma tarefa válida desta sessão.')
+      if (deleting && task.operation !== 'delete') throw new Error('A resposta não identifica uma tarefa de exclusão desta sessão.')
       if (archive && (task.kind || task.operation) && !restoring(task)) throw new Error('A resposta não identifica uma tarefa de restauração desta sessão.')
       this.task = task; this.polls = 0
       if (!['failed', 'interrupted'].includes(task.status)) { this.modal = false; this.confirmed = false; this.restoreMode = false }
-      this.notice = archive ? 'Arquivo enviado. Aguarde a validação e a conclusão da restauração pelo worker; nenhuma conexão será solicitada.' : 'Operação registrada. Aguarde a conclusão da tarefa; isso ainda não confirma migração ou backup.'
+      this.notice = deleting ? 'Exclusão solicitada. Aguarde a confirmação do worker; não repita automaticamente.' : archive ? 'Arquivo enviado. Aguarde a validação e a conclusão da restauração pelo worker; nenhuma conexão será solicitada.' : 'Operação registrada. Aguarde a conclusão da tarefa; isso ainda não confirma migração ou backup.'
       if (task.status === 'failed' || task.status === 'interrupted') this.error = storageTaskError(task.error, 'A tarefa falhou ou foi interrompida.')
       if (task.status === 'succeeded' || task.status === 'ready') {
+        if (deleting) {
+          if (task.result?.deleted !== true) throw new Error('A exclusão não foi confirmada pelo worker.')
+          this.modal = false; this.deleteMode = false; this.metrics = undefined; this.status = undefined
+          this.notice = 'Sessão SQLite excluída. Backups e mídias no S3 foram preservados.'
+          await this.onDeleted(phone); return
+        }
         this.notice = archive || restoring(task) ? 'Restauração concluída pelo worker. Nenhuma conexão foi solicitada; confirme o estado da sessão.' : 'Tarefa concluída pelo worker. Consulte o estado e valide o funcionamento.'
         await this.load(phone)
       }
@@ -268,7 +293,7 @@ export class SessionStoragePanel {
   setConfirmed(confirmed: boolean) { this.confirmed = confirmed }
 
   private viewState() {
-    return { phone: this.phone, status: this.status, task: this.task, metrics: this.metrics, modal: this.modal, busy: this.busy, error: this.error, metricsError: this.metricsError, notice: this.notice, expanded: this.expanded, confirmed: this.confirmed, restoreMode: this.restoreMode, backupFiles: this.backupFiles, backupsLoading: this.backupsLoading, backupDownloading: this.backupDownloading, backupsError: this.backupsError }
+    return { phone: this.phone, status: this.status, task: this.task, metrics: this.metrics, modal: this.modal, busy: this.busy, error: this.error, metricsError: this.metricsError, notice: this.notice, expanded: this.expanded, confirmed: this.confirmed, restoreMode: this.restoreMode, deleteMode: this.deleteMode, backupFiles: this.backupFiles, backupsLoading: this.backupsLoading, backupDownloading: this.backupDownloading, backupsError: this.backupsError }
   }
 
   metricsHtml() { return renderStorageMetrics(this.viewState()) }

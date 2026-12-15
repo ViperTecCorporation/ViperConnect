@@ -8,6 +8,60 @@ This implementation is being validated in development. Publishing code or
 documentation does not migrate production sessions. A local SQLite file does
 not provide automatic failover to another server.
 
+## Permanent deletion of a SQLite session
+
+**Disconnect** removes the link but preserves the database, history and session
+registration. A logged-in administrator can instead choose **Session storage →
+Permanently delete SQLite**, type the exact phone number and separately confirm
+history loss. Download and validate a backup before disconnecting if recovery
+is needed.
+
+Requires a Zapo/SQLite session already unlinked and offline, automatic connection
+disabled and no active client. Migration, restore, manual/automatic backup or
+another task blocks deletion. Remove a Mobile Primary through its dedicated
+flow first. This action does not terminate calls to force deletion, invoke
+remote logout or delete a WhatsApp account.
+
+`POST /v15.0/{phone}/storage/deletions` requires an **administrator login token**
+in `Authorization: Bearer ...`, not a global or personal API token. Administrative
+`GET /v15.0/{phone}/storage` supplies `storageId`, `generation`, `unlinked` and
+`deletion.available`. Requests cannot supply filesystem paths.
+
+```json
+{
+  "phone": "9990100000200",
+  "storageId": "93b7b52a-64a9-4b56-b871-76adcdfac120",
+  "generation": 1,
+  "confirm": true,
+  "deleteHistory": true
+}
+```
+
+HTTP 202 returns a task with `operation=delete`, not proof of deletion. Poll
+`/v15.0/{phone}/storage/tasks/{id}` until `status=ready` and `result.deleted=true`.
+The owner validates phone, UUID/generation, database identity, paths, reservations
+and absence of work. It never follows links or recursively removes directories;
+unexpected files require manual inspection. Only `session.sqlite`, WAL/SHM and
+the empty UUID directory are removed, followed by atomic registration/index/
+active-assignment removal, lifecycle event and audit. Other sessions, legacy
+rollback, S3 backups and media are not scanned or deleted. Control receipts/audit
+remain; this is not global erasure across integrations. Recovery requires a
+valid backup and the restore flow.
+
+A durable `state=deleting` fence blocks connection, register, data reads/writes
+and other work. Interruption never reopens the session or creates an empty DB.
+**Resume permanent deletion** deliberately retries the same identity/generation
+after checking its task, even if the file is already gone. No automatic retry.
+An uncertain HTTP/RPC response requires checking the task, not assuming failure
+or cancellation. Task polling remains available for seven days after registration
+removal. Errors: 400 invalid confirmation/identity; 401/403 login/permission; 404
+missing registration/task; 409 incompatible link, owner/generation, busy/lost
+reservation or unvalidated files; 503 unavailable worker/volume/result.
+Requires updated web and worker code, no new ENV. Finish or investigate `deleting`
+tasks before rolling back to an older image that does not recognize this state.
+Never manually remove the fence to reconnect. Synthetic tests never authorize
+or perform production deletion.
+
 ## Zapo 1.13 and post-quantum keys
 
 The updated checkout pins Zapo **1.13.0**, store-redis **1.4.0** and store-sqlite

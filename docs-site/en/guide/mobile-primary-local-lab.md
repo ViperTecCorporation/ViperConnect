@@ -4,6 +4,26 @@ description: Isolated Docker Desktop development environment for the mobile-prim
 
 # Local mobile-primary lab
 
+## Integration registration and empty webhooks
+
+For an already imported Mobile Primary, `register` accepts the legacy empty
+object `{}` in **stored** webhooks as an empty list. This fixes generic ViperChat
+validation failures without switching storage, reimporting credentials or
+reconnecting a session when only webhooks changed. It applies to Redis and
+SQLite regardless of the default for new sessions. Omitted existing destinations
+are preserved.
+
+Configuration Lua writers in provisioning, migration, connection state, backup
+and removal preserve `webhooks: []`. This is not a general serializer for
+arbitrary arrays. Invalid nonempty objects/values are not erased or silently
+treated as an empty list: registration returns `409 session_webhooks_invalid`.
+Invalid primary webhook input returns `400 mobile_webhooks_invalid`, with a
+machine-readable `error_code`. HTTP input still requires a list, not an object.
+
+No bulk migration, permission or environment changes are required. Both web and
+workers must be updated in the next release to apply all paths. Local source or
+documentation changes do not update production or prove a customer's connection.
+
 ## New companion preparation and history export
 
 The store normalizes the legacy setting `unoapi-zapo:` to `unoapi:zapo:`.

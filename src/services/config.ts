@@ -86,6 +86,7 @@ export type Config = {
   mobilePrimaryDeleting?: boolean
   /** Persistence location is independent of Redis control-plane/leases. */
   sessionStorage?: import('./session_storage/types').SessionStorageDescriptor
+  sessionStorageTaskId?: string
   /** Internal: native link cleared, historical SQLite retained for an explicit relink. */
   sessionStorageUnlinked?: boolean
   sessionStorageProvisionPending?: import('./session_storage/provisioning').ProvisionPending | null

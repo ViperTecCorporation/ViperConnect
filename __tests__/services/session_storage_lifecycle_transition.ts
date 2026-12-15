@@ -13,7 +13,7 @@ const redis = { set: jest.fn(async (_key, value) => { if (token) return null; to
 beforeEach(() => { jest.clearAllMocks(); token = undefined; configs.delete(phone); endSessionStorageQuiesce(phone); (getRedis as jest.Mock).mockResolvedValue(redis) })
 afterEach(() => { configs.delete(phone); endSessionStorageQuiesce(phone) })
 
-test.each(['migrating', 'restoring', 'fixture'])('fresh lifecycle configuration rejects %s before stores or locks', async state => {
+test.each(['migrating', 'restoring', 'deleting', 'fixture'])('fresh lifecycle configuration rejects %s before stores or locks', async state => {
   const config: any = configuration(); config.sessionStorage = { ...storage, ...(state === 'fixture' ? { fixture: true } : { state }) }
   await expect(withSessionLifecycleTransition(phone, async () => config, jest.fn())).rejects.toThrow(state === 'fixture' ? 'external_effects_forbidden' : 'operation_in_progress')
   expect(redis.set).not.toHaveBeenCalled()

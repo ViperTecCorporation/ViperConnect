@@ -1,9 +1,9 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.51-589a8a7c';
-import { renderModal } from '../components/modal.js?v=4.0.51-589a8a7c';
-import { renderStorageBackupFiles } from './session_storage_downloads.js?v=4.0.51-589a8a7c';
+import { escapeHtml as e } from '../core/html.js?v=4.0.52-975f2991';
+import { renderModal } from '../components/modal.js?v=4.0.52-975f2991';
+import { renderStorageBackupFiles } from './session_storage_downloads.js?v=4.0.52-975f2991';
 const bytes = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? `${(value / 1048576).toFixed(1)} MiB` : '—';
-const states = { active: 'Disponível', offline: 'Offline', migrating: 'Em migração', restoring: 'Restaurando', backing_up: 'Gerando backup' };
-const phases = { queued: 'Preparando', draining: 'Pausando a sessão', copy: 'Copiando dados', native: 'Convertendo dados', validating: 'Validando dados', backup: 'Verificando backup no S3', source_cleanup: 'Liberando dados antigos do Redis', ready: 'Concluído' };
+const states = { active: 'Disponível', offline: 'Offline', migrating: 'Em migração', restoring: 'Restaurando', deleting: 'Excluindo permanentemente', backing_up: 'Gerando backup' };
+const phases = { queued: 'Preparando', draining: 'Pausando a sessão', copy: 'Copiando dados', native: 'Convertendo dados', validating: 'Validando dados', backup: 'Verificando backup no S3', source_cleanup: 'Liberando dados antigos do Redis', deleting: 'Excluindo o banco local', removing_registration: 'Removendo o cadastro', ready: 'Concluído' };
 const owner = (status) => typeof status?.owner === 'string' ? status.owner : status?.owner?.workerId || status?.owner?.serverId || 'Não informado';
 const pending = (task) => !!task && ['queued', 'running'].includes(task.status);
 const facts = (rows) => `<dl class="storage-facts">${rows.filter(([, value]) => value !== undefined).map(([label, value]) => `<div><dt>${e(label)}</dt><dd>${e(value || '—')}</dd></div>`).join('')}</dl>`;
@@ -34,7 +34,7 @@ function feedback(view) {
     const task = view.task, ready = ['ready', 'succeeded'].includes(task.status), failed = ['failed', 'interrupted'].includes(task.status);
     const phase = task.phase || (typeof task.progress === 'object' ? task.progress.phase : '');
     const reconnect = task.result?.reconnect;
-    const label = ready ? ((task.kind || task.operation) === 'backup' ? 'Backup concluído' : ['restore', 'restore-upload'].includes(task.kind || task.operation || '') ? 'Restauração concluída · Sem reconexão' : reconnect?.status === 'requested' ? 'Migração concluída · Reconexão solicitada' : reconnect?.status === 'failed' ? 'Migração concluída · Reconexão pendente' : 'Migração concluída') : failed ? 'Operação não concluída' : `${phases[phase || ''] || 'Operação em andamento'}…`;
+    const label = ready ? (task.operation === 'delete' ? 'Exclusão permanente concluída' : (task.kind || task.operation) === 'backup' ? 'Backup concluído' : ['restore', 'restore-upload'].includes(task.kind || task.operation || '') ? 'Restauração concluída · Sem reconexão' : reconnect?.status === 'requested' ? 'Migração concluída · Reconexão solicitada' : reconnect?.status === 'failed' ? 'Migração concluída · Reconexão pendente' : 'Migração concluída') : failed ? 'Operação não concluída' : `${phases[phase || ''] || 'Operação em andamento'}…`;
     const cleanup = task.result?.sourceCleanup?.status;
     const cleanupLabel = ready && cleanup && ['pending', 'running'].includes(cleanup) ? 'Limpeza do Redis em segundo plano.'
         : ready && cleanup && ['failed', 'diverged'].includes(cleanup) ? 'Origem Redis preservada; a limpeza precisa de revisão.' : '';
@@ -80,15 +80,30 @@ export function renderStorageMetrics(view) {
 }
 export function renderStorageOverview(view) {
     const status = view.status, capability = status?.capability;
-    const blocked = view.busy || pending(view.task) || !status || ['migrating', 'restoring', 'backing_up'].includes(status.state);
+    const blocked = view.busy || pending(view.task) || !status || ['migrating', 'restoring', 'deleting', 'backing_up'].includes(status.state);
     return `<section class="section session-storage"><div class="storage-heading"><div><h2>Armazenamento da sessão</h2><p class="muted">${status ? `<span class="storage-badge">${e(status.backend.toUpperCase())}</span> Worker: ${e(owner(status))}${['migrating', 'restoring', 'backing_up'].includes(status.state) ? ` · ${e(states[status.state])}` : ''}` : 'Consultando armazenamento…'}</p></div><button class="btn btn--ghost" type="button" data-action="storage-open" data-id="${e(view.phone)}"${blocked ? ' disabled' : ''}>${status?.backend === 'sqlite' ? 'Backup e opções' : capability?.sqliteAvailable ? 'Migrar para SQLite' : 'Configurar armazenamento'}</button></div>
     ${status?.fixture ? '<p class="storage-warning" role="alert"><strong>Dados de teste – conexão/envios bloqueados.</strong></p>' : ''}
     <div class="storage-actions">${status?.backend === 'sqlite' ? `<button type="button" class="btn btn--ghost btn--small" data-action="storage-explorer-open" data-id="${e(view.phone)}"${blocked ? ' disabled' : ''}>Explorar SQLite</button>` : ''}<button type="button" class="btn btn--ghost btn--small" data-action="storage-redis-open" data-id="${e(view.phone)}">Redis da sessão</button></div>
+    ${status?.backend === 'sqlite' ? `<div class="storage-actions"><button type="button" class="btn btn--danger btn--small" data-action="storage-delete-open" data-id="${e(view.phone)}"${view.busy || pending(view.task) || !status.deletion?.available ? ' disabled' : ''}>${status.state === 'deleting' ? 'Retomar exclusão permanente' : 'Excluir SQLite permanentemente'}</button></div><p class="storage-caption">Exige sessão desvinculada, offline e sem tarefas. Apaga banco e cadastro locais; preserva backups e mídias no S3. Dispositivo principal deve ser removido pelo fluxo próprio primeiro.</p>` : ''}
     ${feedback(view)}${configuration(view, 'overview')}${renderStorageMetrics(view)}${backups(view, 'overview')}</section>`;
 }
 export function renderStorageDialog(view) {
     if (!view.modal)
         return '';
+    if (view.deleteMode) {
+        const blocked = view.busy || pending(view.task) || !view.status?.deletion?.available;
+        const content = `<div class="storage-dialog"><p class="storage-warning" role="alert">Exclusão permanente do banco SQLite, credenciais, histórico, contatos e cadastro local desta sessão. Não há desfazer. Backups e mídias no S3 permanecem; isto não apaga a conta no WhatsApp nem faz logout remoto.</p>
+      <p>Desconecte a sessão pelo fluxo normal antes de excluir. Para manter uma cópia recuperável, baixe e valide um backup antes de desconectar.</p>
+      ${view.error ? `<p class="storage-warning" role="alert">${e(view.error)}</p>` : ''}
+      <form class="stack storage-confirm-form" data-form="storage-delete">
+        <input type="hidden" name="storageId" value="${e(view.status?.storageId || '')}"><input type="hidden" name="generation" value="${e(String(view.status?.generation ?? ''))}">
+        <label class="field">Digite o número exato: ${e(view.phone)}<input type="tel" name="phone" required autocomplete="off"${blocked ? ' disabled' : ''}></label>
+        <label class="storage-confirm"><input type="checkbox" name="deleteHistory" required${blocked ? ' disabled' : ''}><span>Entendo que o histórico e os contatos locais serão apagados permanentemente.</span></label>
+        <label class="storage-confirm"><input type="checkbox" name="confirm" required${blocked ? ' disabled' : ''}><span>Confirmo excluir somente esta sessão e preservar os objetos S3.</span></label>
+        <div class="storage-actions storage-actions--end"><button type="button" class="btn btn--ghost" data-action="storage-close">Cancelar</button><button class="btn btn--danger"${blocked ? ' disabled' : ''}>${view.busy ? 'Aguarde…' : 'Confirmar exclusão permanente'}</button></div>
+      </form></div>`;
+        return renderModal('session-storage', 'Excluir sessão SQLite permanentemente', content, { subtitle: view.phone }).replace('data-close-modal', 'data-action="storage-close"');
+    }
     if (view.restoreMode) {
         const blocked = !storageRestoreAvailable(view.status, view.task, view.busy);
         const content = `<div class="storage-dialog"><p class="storage-dialog__summary">Restaure um backup .viperstorage desta sessão. A sessão permanecerá offline; nenhuma conexão ou reenvio será solicitado.</p>

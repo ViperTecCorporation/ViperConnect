@@ -232,7 +232,11 @@ export class ViperConnectApp {
     this.resources = new ResourceMetricsPanel(api, () => {
       if (this.view === 'resources' && !this.modal && !this.manager?.pending && !this.sessionStorage?.modal && !this.voipBackups?.open && !this.mobileDevices?.modal && !this.sessionTransfers?.modal) this.render()
     })
-    this.sessionStorage = new SessionStoragePanel(api, () => this.render(), 120, () => this.view === 'dashboard' && this.tab === 'overview' && this.selectedPhone === this.sessionStorage?.phone && document.visibilityState !== 'hidden')
+    this.sessionStorage = new SessionStoragePanel(api, () => this.render(), 120, () => this.view === 'dashboard' && this.tab === 'overview' && this.selectedPhone === this.sessionStorage?.phone && document.visibilityState !== 'hidden', async phone => {
+      if (this.selectedPhone === phone) { this.selectedPhone = ''; this.sessionStorage.reset() }
+      this.showToast('Sessão SQLite excluída. Backups e mídias no S3 foram preservados.')
+      await this.loadSessions(); this.render()
+    })
     this.mobileCompanions = new MobileCompanionsPanel(api, () => this.render(), this.root)
     this.ownProfile = new OwnProfilePanel(api, () => this.render(), this.root)
     this.messages = new SessionMessagesPanel(api, this.root)

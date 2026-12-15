@@ -1,8 +1,8 @@
-import { icon } from '../components/icons.js?v=4.0.51-589a8a7c';
-import { renderModal } from '../components/modal.js?v=4.0.51-589a8a7c';
-import { escapeHtml } from '../core/html.js?v=4.0.51-589a8a7c';
-import { formatNumber, t } from '../core/i18n.js?v=4.0.51-589a8a7c';
-import { sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.51-589a8a7c';
+import { icon } from '../components/icons.js?v=4.0.52-975f2991';
+import { renderModal } from '../components/modal.js?v=4.0.52-975f2991';
+import { escapeHtml } from '../core/html.js?v=4.0.52-975f2991';
+import { formatNumber, t } from '../core/i18n.js?v=4.0.52-975f2991';
+import { sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.52-975f2991';
 export const redisKeyIsReadOnly = (key) => ['manager-identity:', 'unoapi-webhook-history:', 'unoapi-config:', 'unoapi-session-storage:', 'unoapi-lease:'].some(prefix => key.startsWith(prefix) || prefix.startsWith(key));
 export const redisTreeFromKeys = (keys) => {
     const tree = { '': [] };

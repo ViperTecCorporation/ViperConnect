@@ -11,7 +11,7 @@ local cfg={}; if raw then local ok,value=pcall(cjson.decode,raw); if not ok or t
 local s=cfg.sessionStorage
 if s==cjson.null then s=nil end
 if s and type(s)~='table' then return {err='session_storage_configuration_invalid'} end
-if s and (s.state=='migrating' or s.state=='restoring') then return {err='session_storage_operation_in_progress'} end
+if s and (s.state=='migrating' or s.state=='restoring' or s.state=='deleting') then return {err='session_storage_operation_in_progress'} end
 if s and s.backend~='redis' then return {err='session_storage_generation_changed'} end
 if expected.descriptor==cjson.null then
  if s then return {err='session_storage_generation_changed'} end
@@ -48,7 +48,7 @@ export async function getSessionPrivateState(phone: string): Promise<any> {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new SessionStorageError(503, 'session_storage_configuration_invalid')
   const descriptor = config.sessionStorage || null
   if (descriptor && (typeof descriptor !== 'object' || Array.isArray(descriptor))) throw new SessionStorageError(503, 'session_storage_configuration_invalid')
-  if (descriptor && ['migrating', 'restoring'].includes(descriptor.state)) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
+  if (descriptor && ['migrating', 'restoring', 'deleting'].includes(descriptor.state)) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
   if (descriptor && descriptor.backend !== 'redis') throw new SessionStorageError(409, 'session_storage_generation_changed')
   const expected = JSON.stringify({ exists: !!stored, descriptor })
   const evaluate = async (script: string, options: { keys: string[]; arguments: string[] }) => {

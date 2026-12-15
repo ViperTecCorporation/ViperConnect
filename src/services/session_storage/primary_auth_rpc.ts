@@ -26,7 +26,7 @@ function validCredentials(value: any, phone: string): value is WaAuthCredentials
 export async function executePrimaryAuth(phone: string, config: Config, operation: string, args: any[], deps: Dependencies = {}) {
   assertLocalStorageOwner(config)
   if (!isStorageWorker() || config.server !== storageOwner() || !config.mobilePrimaryDraftId
-    || ['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) throw new SessionStorageError(409, 'session_storage_primary_unavailable')
+    || ['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) throw new SessionStorageError(409, 'session_storage_primary_unavailable')
   const auth = () => deps.auth ? deps.auth(phone, config)
     : (module.require('../zapo/zapo_store_registry') as typeof import('../zapo/zapo_store_registry')).zapoStoreRegistry.get(config, phone).session(phone).auth
   if (operation === 'primary.auth.load') return auth().load()

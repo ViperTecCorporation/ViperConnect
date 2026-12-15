@@ -11,7 +11,7 @@ export class SessionStorageTasks {
   constructor(readonly redis: SessionStorageRedis, readonly workerOwner = process.env.UNOAPI_STORAGE_WORKER_ID || process.env.UNOAPI_SERVER_NAME || 'server_1') {}
   async start(phone: string, operation: StorageTask['operation'], run: (taskId: string, progress: (value: StorageProgress) => Promise<void>) => Promise<unknown>, afterRelease?: () => Promise<unknown>) {
     validateSessionPhone(phone)
-    if (!['migration', 'backup', 'restore', 'source-cleanup'].includes(operation)) throw new SessionStorageError(400, 'session_storage_operation_invalid')
+    if (!['migration', 'backup', 'restore', 'source-cleanup', 'delete'].includes(operation)) throw new SessionStorageError(400, 'session_storage_operation_invalid')
     if (operation === 'migration' && !/^[A-Za-z0-9_.-]{1,120}$/.test(this.workerOwner)) throw new SessionStorageError(409, 'session_storage_wrong_owner')
     const now = Date.now(), task: StorageTask = { id: randomUUID(), phone, operation, status: 'running', createdAt: now, updatedAt: now, progress: { phase: 'queued' } }
     const key = PREFIX + phone + ':' + task.id, lock = PREFIX + 'lock:' + phone

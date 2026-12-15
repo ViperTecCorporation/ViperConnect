@@ -52,7 +52,7 @@ export class RegistrationController {
       const storedConfig = await getStoredConfig(phone)
       const unlinkedSqlite = storedConfig?.sessionStorage?.backend === 'sqlite' && storedConfig.sessionStorage.state === 'offline'
         && storedConfig.sessionStorageUnlinked === true && storedConfig.autoConnect === false && !storedConfig.mobilePrimaryDraftId
-      if (previousConfig.sessionStorage && ['migrating', 'restoring'].includes(previousConfig.sessionStorage.state)) {
+      if (previousConfig.sessionStorage && ['migrating', 'restoring', 'deleting'].includes(previousConfig.sessionStorage.state)) {
         return res.status(409).json({ status: 'error', message: 'session_storage_operation_in_progress' })
       }
       if (previousConfig.sessionStorage?.backend === 'sqlite' && req.body.server !== undefined && req.body.server !== previousConfig.server
@@ -199,6 +199,7 @@ export class RegistrationController {
 
       return res.status(200).json(config)
     } catch (e) {
+      if (e instanceof MobileDeviceError) return res.status(e.status).json({ status: 'error', message: e.code })
       if (e instanceof SessionStorageError || e instanceof SendError) return res.status(e instanceof SessionStorageError ? e.status : e.code).json({ status: 'error', message: e instanceof SessionStorageError ? e.code : e.title })
       return res.status(400).json({ status: 'error', message: `${phone} could not create, error: ${e.message}` })
     }

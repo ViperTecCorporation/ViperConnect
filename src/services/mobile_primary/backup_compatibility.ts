@@ -25,5 +25,5 @@ export function installedBackupVersion(code: string): BackupZapoVersion {
 /** The legacy Redis-DUMP format must never read stale Redis copies of a SQLite session. */
 export function assertRedisManualBackup(config: any, code: string): void {
   if (config?.sessionStorage?.backend === 'sqlite') throw new MobileDeviceError(409, code)
-  if (config?.sessionStorage && ['migrating', 'restoring'].includes(config.sessionStorage.state)) throw new MobileDeviceError(409, 'session_storage_operation_in_progress')
+  if (config?.sessionStorage && ['migrating', 'restoring', 'deleting'].includes(config.sessionStorage.state)) throw new MobileDeviceError(409, 'session_storage_operation_in_progress')
 }

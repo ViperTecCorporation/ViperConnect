@@ -185,7 +185,7 @@ function executeOne(db: SessionDatabase, phone: string, request: SessionStateCom
 export function executeSessionStateCommands(phone: string, config: Config, requests: SessionStateCommand[]): unknown[] {
   assertLocalStorageOwner(config)
   assertCurrentSqliteWriteSelection(phone, config)
-  if (['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
+  if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
   if (!Array.isArray(requests) || !requests.length || requests.length > 1000 || Buffer.byteLength(JSON.stringify(requests)) > 1024 * 1024) invalid()
   for (const request of requests) {
     if (!request || !commands.has(request.command) || !Array.isArray(request.args) || request.args.length > 3) invalid()

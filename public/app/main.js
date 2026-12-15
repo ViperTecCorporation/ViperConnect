@@ -1,4 +1,4 @@
-import { ViperConnectApp } from './app.js?v=4.0.51-589a8a7c';
+import { ViperConnectApp } from './app.js?v=4.0.52-975f2991';
 const root = document.getElementById('app');
 if (!root)
     throw new Error('ViperConnect app root not found');

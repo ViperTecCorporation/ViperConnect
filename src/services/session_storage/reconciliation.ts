@@ -1,4 +1,5 @@
 import { lstat } from 'node:fs/promises'
+import { SESSION_CONFIG_JSON_LUA } from '../session_config_json'
 import { isAbsolute, parse, relative, resolve, sep } from 'node:path'
 import { requireSafeSqliteEngine } from './sqlite_engine'
 import { SessionStorageDescriptor, SessionStorageRedis, validateSessionPhone, validateStorageDescriptor } from './types'
@@ -27,6 +28,7 @@ export interface StorageReconciliationResult {
 
 /** Metadata-only repair. Every safety condition is rechecked in the same Redis operation. */
 export const RECONCILE_INTERRUPTED_STORAGE_LUA = `
+${SESSION_CONFIG_JSON_LUA}
 local raw=redis.call('GET',KEYS[1]); if not raw then return 0 end
 local cfg=cjson.decode(raw); local s=cfg.sessionStorage; local old=cjson.decode(ARGV[1])
 if cfg.provider~='zapo' or cfg.server~=old.owner or cfg.autoConnect~=false or cfg.mobilePrimaryDeleting==true or cfg.sessionStorageUnlinked==true or cfg.sessionStorageTaskId~=ARGV[2] or not s then return 0 end
@@ -34,7 +36,7 @@ if s.backend~=old.backend or s.storageId~=old.storageId or s.owner~=old.owner or
 if redis.call('GET',KEYS[2])~=ARGV[3] or redis.call('EXISTS',KEYS[3])==1 or redis.call('GET',KEYS[4])~=ARGV[4] or redis.call('GET',KEYS[5])~=ARGV[5] then return 0 end
 cfg.sessionStorage=cjson.decode(ARGV[6]); cfg.autoConnect=false; cfg.sessionStorageTaskId=nil
 local task=cjson.decode(ARGV[4]); task.status='interrupted'; task.error='session_storage_reconciled_offline'; task.updatedAt=tonumber(ARGV[8]); task.progress={phase='reconciled_offline'}; task.result=nil
-redis.call('SET',KEYS[1],cjson.encode(cfg)); redis.call('SET',KEYS[4],cjson.encode(task),'EX',604800); redis.call('SET',KEYS[5],ARGV[7]); redis.call('PUBLISH','unoapi-config:update',ARGV[9]); return 1`
+redis.call('SET',KEYS[1],encode_session_config(cfg)); redis.call('SET',KEYS[4],cjson.encode(task),'EX',604800); redis.call('SET',KEYS[5],ARGV[7]); redis.call('PUBLISH','unoapi-config:update',ARGV[9]); return 1`
 
 async function inspectFile(base: string, storageId: string, phone: string): Promise<'absent' | 'valid' | 'invalid'> {
   if (!UUID.test(storageId)) return 'invalid'
@@ -70,7 +72,7 @@ export async function reconcileInterruptedStorage(phone: string, deps: StorageRe
   if (!storage || config.provider !== 'zapo') return result('not_needed', 'no_storage_transition')
   try { validateStorageDescriptor(storage) } catch { return result('recovery_required', 'session_storage_recovery_metadata_invalid', 'inspect_journal_and_files') }
   if (storage.owner !== deps.owner || config.server !== deps.owner) return result('waiting', 'session_storage_wrong_owner', 'retry_later')
-  const transition = ['migrating', 'restoring'].includes(storage.state)
+  const transition = ['migrating', 'restoring', 'deleting'].includes(storage.state)
   if (config.autoConnect !== false || config.mobilePrimaryDeleting || config.sessionStorageUnlinked || deps.hasClient(phone)) return result('waiting', 'session_storage_transport_not_suspended', 'retry_later')
   const id = config.sessionStorageTaskId || await deps.redis.get(`unoapi-session-storage:current-task:${phone}`)
   if (!id || !UUID.test(id)) return result(transition ? 'recovery_required' : 'not_needed', transition ? 'session_storage_recovery_task_missing' : 'no_storage_transition', transition ? 'inspect_journal_and_files' : undefined)

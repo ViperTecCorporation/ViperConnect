@@ -10,7 +10,7 @@ export function assertSessionEffectsAllowed(config: Pick<Config, 'sessionStorage
   if (config.sessionStorage?.fixture || process.env.UNOAPI_STORAGE_SYNTHETIC_ONLY === 'true') {
     throw new SendError(409, 'session_storage_fixture_external_effects_forbidden')
   }
-  if (['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) {
+  if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) {
     throw new SendError(409, 'session_storage_operation_in_progress')
   }
 }

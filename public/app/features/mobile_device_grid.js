@@ -1,7 +1,7 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.51-589a8a7c';
-import { icon } from '../components/icons.js?v=4.0.51-589a8a7c';
-import { renderStatus } from '../components/status.js?v=4.0.51-589a8a7c';
-import { isOnlineStatus, sessionPhone } from '../domain/session.js?v=4.0.51-589a8a7c';
+import { escapeHtml as e } from '../core/html.js?v=4.0.52-975f2991';
+import { icon } from '../components/icons.js?v=4.0.52-975f2991';
+import { renderStatus } from '../components/status.js?v=4.0.52-975f2991';
+import { isOnlineStatus, sessionPhone } from '../domain/session.js?v=4.0.52-975f2991';
 export function mobileGridSession(device, sessions) {
     return sessions.find(session => session.mobilePrimaryDraftId === device.id);
 }

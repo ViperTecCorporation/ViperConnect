@@ -84,7 +84,7 @@ export async function finishMigrationCompletion(phone: string) {
   })
 }
 
-async function startOperation(phone: string, operation: 'migration' | 'backup' | 'restore' | 'source-cleanup', run: (id: string, progress: any) => Promise<unknown>, afterRelease?: () => Promise<unknown>) {
+async function startOperation(phone: string, operation: 'migration' | 'backup' | 'restore' | 'source-cleanup' | 'delete', run: (id: string, progress: any) => Promise<unknown>, afterRelease?: () => Promise<unknown>) {
   const redis = await getRedis(), tasks = new SessionStorageTasks(redis, storageOwner())
   const task = await tasks.start(phone, operation, run, afterRelease)
   await redis.set(taskKey(phone), task.id, { EX: 604800 })
@@ -231,6 +231,7 @@ async function provision(phone: string, _config: Config, args: any[]) {
 
 export async function executeStorageOperation(phone: string, supplied: Config, operation: string, args: any[]) {
   const config = localConfig(supplied), redis = await getRedis()
+  if (config.sessionStorage?.state === 'deleting' && !['status', 'task', 'delete'].includes(operation)) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
   if (operation === 'status') {
     const id = await redis.get(taskKey(phone)), task = id ? await new SessionStorageTasks(redis).status(phone, id).catch(() => undefined) : undefined
     const last = await redis.get(`unoapi-session-storage:last-backup:${phone}`)
@@ -243,7 +244,9 @@ export async function executeStorageOperation(phone: string, supplied: Config, o
       restoreUpload: { available: !!(config.useS3 && capability.sqliteAvailable && config.autoConnect === false && !clients.has(phone)
         && !config.mobilePrimaryDeleting && !config.sessionStorageUnlinked && ['offline', 'disconnected'].includes(connectionStatus)
         && config.sessionStorage?.backend === 'sqlite' && config.sessionStorage.state === 'offline' && task?.status !== 'running') },
-      state: config.sessionStorage?.state || 'active', fixture: !!config.sessionStorage?.fixture, capability, currentTask: task,
+      state: config.sessionStorage?.state || 'active', storageId: config.sessionStorage?.storageId, unlinked: config.sessionStorageUnlinked === true,
+      deletion: { available: config.sessionStorage?.backend === 'sqlite' && !config.mobilePrimaryDraftId && config.sessionStorageUnlinked === true && config.autoConnect === false && !clients.has(phone) && ['offline', 'deleting'].includes(config.sessionStorage.state) },
+      fixture: !!config.sessionStorage?.fixture, capability, currentTask: task,
       backupPolicy: { enabled: sessionBackupsEnabled(), intervalHours: 12, destination: 's3', protection: 'none', retention: backupRetention(),
         location: config.useS3 ? { bucket: location.bucket, prefix: `backups/session-storage/${phone}/`, ...(backupRetention().strategy === 'weekday-slots' ? { slotsPrefix: `backups/session-storage/${phone}/slots/` } : {}) } : undefined,
         schedule: await new SessionStorageCatalog(redis).backupScheduleStatus(phone) },
@@ -274,6 +277,14 @@ export async function executeStorageOperation(phone: string, supplied: Config, o
   }
   if (operation === 'provision') return provision(phone, config, args)
   if (operation === 'migrate') return migrate(phone, args[0])
+  if (operation === 'delete') {
+    const { validateStorageDeletion } = module.require('./deletion') as typeof import('./deletion')
+    const input = validateStorageDeletion(phone, args[0])
+    return startOperation(phone, 'delete', async (id, progress) => {
+      const { runStorageDeletion } = module.require('./deletion_runtime') as typeof import('./deletion_runtime')
+      return runStorageDeletion(phone, config, input, id, progress)
+    })
+  }
   if (operation === 'task') return new SessionStorageTasks(redis).status(phone, args[0])
   if (operation === 'backup') return startOperation(phone, 'backup', () => makeBackup(phone, config))
   if (operation === 'source-cleanup') {
@@ -361,11 +372,20 @@ export async function executeStorageOperation(phone: string, supplied: Config, o
   throw new SessionStorageError(400, 'session_storage_invalid_operation')
 }
 
-export const sessionStorageGateway = Object.fromEntries(['status', 'metrics', 'explore', 'mutate', 'migrate', 'task', 'backup', 'restore', 'sourceCleanup'].map(method => [method,
+export const sessionStorageGateway = Object.fromEntries(['status', 'metrics', 'explore', 'mutate', 'migrate', 'task', 'backup', 'restore', 'sourceCleanup', 'delete'].map(method => [method,
   async (phone: string, ...args: unknown[]) => {
     // Task receipts are shared control-plane records, not worker-local data.
     // Polling must survive the migration's own generation change or owner downtime.
     if (method === 'task') return new SessionStorageTasks(await getRedis()).status(phone, args[0] as string)
+    if (method === 'delete') {
+      const { validateStorageDeletion, deletionReceiptKey } = module.require('./deletion') as typeof import('./deletion')
+      const input = validateStorageDeletion(phone, args[0]), redis = await getRedis()
+      if (!await redis.get(`unoapi-config:${phone}`)) {
+        const receipt = JSON.parse(await redis.get(deletionReceiptKey(phone, input)) || 'null')
+        if (receipt?.state === 'ready' && receipt.phone === phone && receipt.storageId === input.storageId && receipt.generation === input.generation) return new SessionStorageTasks(redis).status(phone, receipt.taskId)
+        throw new SessionStorageError(404, 'session_storage_session_not_found')
+      }
+    }
     invalidate(phone)
     const config = await getConfigRedis(phone)
     try { return await sessionStorageRpc(phone, config, method === 'sourceCleanup' ? 'source-cleanup' : method, args) }
@@ -390,7 +410,7 @@ export async function startStorageBackupScheduler() {
   }
   requireStorageVolume()
   scheduler = new SessionBackupScheduler(new SessionStorageCatalog(await getRedis()), {
-    sessions: async () => { const phones = await getSessionPhones(); const selected: string[] = []; for (const phone of phones) { const c = await workerConfig(phone); if (isSqliteSession(c) && c.sessionStorage?.owner === storageOwner() && !c.sessionStorage.fixture) selected.push(phone) }; return selected },
+    sessions: async () => { const phones = await getSessionPhones(); const selected: string[] = []; for (const phone of phones) { const c = await workerConfig(phone); if (isSqliteSession(c) && c.sessionStorage?.owner === storageOwner() && !c.sessionStorage.fixture && c.sessionStorage.state !== 'deleting') selected.push(phone) }; return selected },
     backup: async phone => { await makeBackup(phone, await workerConfig(phone)) },
   })
   let running = false
@@ -398,7 +418,7 @@ export async function startStorageBackupScheduler() {
     if (result.failed) logger.warn({ code: 'session_storage_scheduled_backup_failed', failed: result.failed }, 'Session S3 backup failed; retry remains available in the current window')
     for (const phone of await getSessionPhones()) {
       const config = await workerConfig(phone)
-      if (isSqliteSession(config) && config.sessionStorage?.owner === storageOwner() && !config.sessionStorage.fixture) {
+      if (isSqliteSession(config) && config.sessionStorage?.owner === storageOwner() && !config.sessionStorage.fixture && config.sessionStorage.state !== 'deleting') {
         await pruneSessionBackups(phone, config).catch(error => logger.warn({ code: error instanceof SessionStorageError ? error.code : 'session_storage_backup_rotation_failed' }, 'Session backup retention deferred'))
       }
     }

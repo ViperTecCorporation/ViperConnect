@@ -40,6 +40,7 @@ export async function sessionBackupService(phone: string, config: Config) {
 
 export async function makeSessionBackup(phone: string, config: Config) {
   assertLocalStorageOwner(config); requireStorageVolume()
+  if (config.sessionStorage?.state === 'deleting') throw new SessionStorageError(409, 'session_storage_operation_in_progress')
   if (!isSqliteSession(config)) throw new SessionStorageError(409, 'session_storage_backup_requires_sqlite')
   const run = async () => {
     const redis = await getRedis()

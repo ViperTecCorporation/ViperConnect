@@ -40,7 +40,7 @@ export function explorerRecord(db: any, table: string, rowId: string) {
 export function exploreSessionDatabase(phone: string, config: Config, input: unknown) {
   validateSessionPhone(phone); assertLocalStorageOwner(config)
   if (config.sessionStorage?.backend !== 'sqlite') throw new SessionStorageError(409, 'session_storage_sqlite_required')
-  if (['migrating', 'restoring'].includes(config.sessionStorage.state)) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
+  if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage.state)) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
   const query = validateExplorerQuery(input), descriptor = config.sessionStorage
   return readSessionDatabase(phone, config, db => {
     const tables = explorerSchema(db), base = { phone, backend: 'sqlite', generation: descriptor.generation, tables }

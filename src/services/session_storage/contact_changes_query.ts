@@ -53,7 +53,7 @@ function context(phone: string, config: Config, database?: SessionDatabase) {
   if (config.provider !== 'zapo') return fail(409, 'contact_sync_requires_zapo')
   if (config.sessionStorage?.backend !== 'sqlite') return fail(501, 'contact_sync_requires_sqlite')
   assertLocalStorageOwner(config)
-  if (['migrating', 'restoring'].includes(config.sessionStorage.state)) return fail(409, 'session_storage_operation_in_progress')
+  if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage.state)) return fail(409, 'session_storage_operation_in_progress')
   const db = database || openSessionDatabase(phone, config)
   const scope = JSON.stringify([phone, config.sessionStorage.storageId, config.sessionStorage.owner, config.sessionStorage.generation])
   const state = ensureContactJournal(db, phone, scope)

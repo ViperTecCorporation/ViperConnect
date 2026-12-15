@@ -8,7 +8,7 @@ import { sqlDiagnostics } from '../workload_diagnostics'
 
 export type SessionStorageSelection = {
   backend: 'redis' | 'sqlite'; storageId: string; owner: string; generation: number
-  state: 'active' | 'migrating' | 'restoring' | 'offline'; fixture?: boolean
+  state: 'active' | 'migrating' | 'restoring' | 'deleting' | 'offline'; fixture?: boolean
 }
 export type SqliteSessionConfig = Pick<Config, 'baseStore'> & { sessionStorage?: SessionStorageSelection }
 type Statement = { run(...params: any[]): { changes: number | bigint; lastInsertRowid: number | bigint }; get(...params: any[]): any; all(...params: any[]): any[] }

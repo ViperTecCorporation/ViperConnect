@@ -1,12 +1,12 @@
-import { icon } from '../components/icons.js?v=4.0.51-589a8a7c';
-import { renderStatus } from '../components/status.js?v=4.0.51-589a8a7c';
-import { escapeHtml } from '../core/html.js?v=4.0.51-589a8a7c';
-import { isLegacySession, isOnlineStatus, isSessionStorageFixture, sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.51-589a8a7c';
-import { CONTACT_SEARCH_MIN_LENGTH, renderContactCards, renderGroupCards } from '../features/entities.js?v=4.0.51-589a8a7c';
-import { renderSessionConfig } from '../features/session_config.js?v=4.0.51-589a8a7c';
-import { renderWebhooks } from '../features/webhooks.js?v=4.0.51-589a8a7c';
-import { formatNumber, t } from '../core/i18n.js?v=4.0.51-589a8a7c';
-import { renderMobileCompanions } from '../features/mobile_companions.js?v=4.0.51-589a8a7c';
+import { icon } from '../components/icons.js?v=4.0.52-975f2991';
+import { renderStatus } from '../components/status.js?v=4.0.52-975f2991';
+import { escapeHtml } from '../core/html.js?v=4.0.52-975f2991';
+import { isLegacySession, isOnlineStatus, isSessionStorageFixture, sessionLabel, sessionPhone } from '../domain/session.js?v=4.0.52-975f2991';
+import { CONTACT_SEARCH_MIN_LENGTH, renderContactCards, renderGroupCards } from '../features/entities.js?v=4.0.52-975f2991';
+import { renderSessionConfig } from '../features/session_config.js?v=4.0.52-975f2991';
+import { renderWebhooks } from '../features/webhooks.js?v=4.0.52-975f2991';
+import { formatNumber, t } from '../core/i18n.js?v=4.0.52-975f2991';
+import { renderMobileCompanions } from '../features/mobile_companions.js?v=4.0.52-975f2991';
 const tabs = [
     ['overview', 'Visão geral'],
     ['config', 'Configuração'],

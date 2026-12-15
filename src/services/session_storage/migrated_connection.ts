@@ -1,4 +1,5 @@
 import type { Config } from '../config'
+import { SESSION_CONFIG_JSON_LUA } from '../session_config_json'
 import { assertSessionEffectsAllowed } from './routing'
 import { SessionStorageDescriptor, SessionStorageRedis, validateSessionPhone, validateStorageDescriptor } from './types'
 
@@ -12,13 +13,14 @@ export function migrationResumeIntent(config: Pick<Config, 'autoConnect' | 'sess
 }
 
 export const RESTORE_MIGRATION_INTENT_LUA = `
+${SESSION_CONFIG_JSON_LUA}
 if redis.call('EXISTS',KEYS[2])~=0 then return 0 end
 local raw=redis.call('GET',KEYS[1]); if not raw then return 0 end
 local cfg=cjson.decode(raw); local s=cfg.sessionStorage
 if cfg.provider~='zapo' or cfg.server~=ARGV[1] or cfg.autoConnect~=false or cfg.sessionStorageTaskId~=nil or cfg.sessionStorageUnlinked==true or cfg.mobilePrimaryDeleting==true or not s then return 0 end
 if s.backend~='sqlite' or s.state~='offline' or s.fixture==true or s.owner~=ARGV[1] or s.storageId~=ARGV[2] or s.generation~=tonumber(ARGV[3]) then return 0 end
 cfg.autoConnect=true
-redis.call('SET',KEYS[1],cjson.encode(cfg))
+redis.call('SET',KEYS[1],encode_session_config(cfg))
 redis.call('PUBLISH','unoapi-config:update',ARGV[4])
 return 1`
 

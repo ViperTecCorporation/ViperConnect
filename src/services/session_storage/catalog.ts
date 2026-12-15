@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { SESSION_CONFIG_JSON_LUA } from '../session_config_json'
 import { SessionStorageDescriptor, SessionStorageError, SessionStorageRedis, validateSessionPhone, validateStorageDescriptor } from './types'
 
 export interface BackupWindowReservation { token: string; window: number; startedAt: number }
@@ -37,6 +38,7 @@ end
 redis.call('SET',KEYS[3],cjson.encode(status)); redis.call('DEL',KEYS[2]); return 1`
 
 export const STORAGE_CAS_LUA = `
+${SESSION_CONFIG_JSON_LUA}
 local raw=redis.call('GET',KEYS[1]); if not raw then return 0 end
 local cfg=cjson.decode(raw); local old=cfg.sessionStorage
 if old==cjson.null then old=nil end
@@ -58,7 +60,7 @@ end
 cfg.server=server; cfg.sessionStorage=next
 if ARGV[5]~='' then cfg.sessionStorageTaskId=ARGV[5] else cfg.sessionStorageTaskId=nil end
 if ARGV[6]~='' then cfg.autoConnect=cjson.decode(ARGV[6]) end
-redis.call('SET',KEYS[1],cjson.encode(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[7]); return 1`
+redis.call('SET',KEYS[1],encode_session_config(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[7]); return 1`
 
 export class SessionStorageCatalog {
   constructor(readonly redis: SessionStorageRedis) {}

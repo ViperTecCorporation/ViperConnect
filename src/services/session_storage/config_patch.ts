@@ -13,7 +13,7 @@ export function assertSafeSessionConfigPatch(current: any, patch: any, baseline?
   if (baseline && fences.some(key => !isDeepStrictEqual(baseline.config?.[key], current?.[key])) && (baseline.strict || fences.some(key => has(patch, key)))) conflict()
   if (has(patch, 'sessionStorage') && !isDeepStrictEqual(patch.sessionStorage, current?.sessionStorage)) {
     const before = current?.sessionStorage, after = patch.sessionStorage
-    const unlink = before?.backend === 'sqlite' && !['migrating', 'restoring'].includes(before.state) && patch.autoConnect === false && patch.sessionStorageUnlinked === true
+    const unlink = before?.backend === 'sqlite' && !['migrating', 'restoring', 'deleting'].includes(before.state) && patch.autoConnect === false && patch.sessionStorageUnlinked === true
       && isDeepStrictEqual({ ...before, state: 'offline' }, after)
     if (!unlink) conflict()
   }
@@ -29,6 +29,6 @@ export function assertSafeSessionConfigPatch(current: any, patch: any, baseline?
   if (current?.mobilePrimaryDraftId && current.mobilePrimaryImported !== true && patch.autoConnect === true) throw new SendError(409, 'mobile_auth_import_required')
   if (current?.sessionStorage?.backend === 'sqlite') {
     if (has(patch, 'server') && patch.server !== current.server || has(patch, 'provider') && patch.provider !== current.provider) conflict()
-    if (patch.autoConnect === true && ['migrating', 'restoring'].includes(current.sessionStorage.state)) throw new SendError(409, 'session_storage_operation_in_progress')
+    if (patch.autoConnect === true && ['migrating', 'restoring', 'deleting'].includes(current.sessionStorage.state)) throw new SendError(409, 'session_storage_operation_in_progress')
   }
 }

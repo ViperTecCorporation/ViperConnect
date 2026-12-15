@@ -4,6 +4,25 @@ import { sessionStorageRouter } from '../../src/controllers/session_storage_cont
 import { SessionStorageError } from '../../src/services/session_storage/types'
 
 const phone = '999123456789'
+test('permanent SQLite deletion requires login admin, exact identity and both destructive confirmations', async () => {
+  const identity: any = { authenticate: jest.fn(async () => ({ role: 'admin', kind: 'login' })) }
+  const body = { phone, storageId: '93b7b52a-64a9-4b56-b871-76adcdfac120', generation: 1, confirm: true, deleteHistory: true }
+  const gateway: any = { delete: jest.fn(async () => ({ id: 'task', phone, operation: 'delete', status: 'running' })) }
+  const app = express().use('/manager', sessionStorageRouter(gateway, identity))
+  const post = (value: unknown) => request(app).post(`/manager/${phone}/storage/deletions`).set('Authorization', 'Bearer synthetic').send(value)
+  expect((await request(app).post(`/manager/${phone}/storage/deletions`).send(body)).status).toBe(401)
+  identity.authenticate.mockResolvedValueOnce({ role: 'admin', kind: 'api' })
+  expect((await post(body)).status).toBe(403)
+  identity.authenticate.mockResolvedValueOnce({ role: 'agent', kind: 'login' })
+  expect((await post(body)).status).toBe(403)
+  for (const invalid of [{ ...body, phone: '999123456780' }, { ...body, confirm: false }, { ...body, deleteHistory: false }, { ...body, path: '/private' }, { ...body, generation: 0 }]) {
+    expect((await post(invalid)).status).toBe(400)
+  }
+  expect(gateway.delete).not.toHaveBeenCalled()
+  expect((await post(body)).status).toBe(202); expect(gateway.delete).toHaveBeenCalledTimes(1)
+  gateway.delete.mockRejectedValueOnce(new SessionStorageError(409, 'session_storage_delete_requires_unlinked'))
+  expect((await post(body)).body.error).toBe('session_storage_delete_requires_unlinked')
+})
 test('storage routes require login admin, never API credentials, and validate confirm/offline restore', async () => {
   const identity: any = { authenticate: jest.fn(async () => ({ role: 'admin', kind: 'login' })) }
   const gateway = { status: jest.fn(async () => ({ backend: 'redis' })), migrate: jest.fn(async () => ({ id: 'task' })), task: jest.fn(async () => ({ status: 'ready' })), backup: jest.fn(async () => ({ id: 'backup' })), restore: jest.fn(async () => ({ autoConnect: false })) }

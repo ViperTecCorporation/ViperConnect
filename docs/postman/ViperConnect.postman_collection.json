@@ -1496,6 +1496,42 @@
           "response": []
         },
         {
+          "name": "Excluir permanentemente o SQLite e o cadastro local da sessão",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/{{version}}/{{phone}}/storage/deletions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "{{version}}",
+                "{{phone}}",
+                "storage",
+                "deletions"
+              ],
+              "query": []
+            },
+            "description": "Administrador com token de login. Exige sessão Zapo/SQLite já desvinculada e offline, autoConnect=false, sem cliente nem tarefas/backup. Não faz logout remoto ou desconecta chamadas. Mobile Primary exige remoção própria primeiro. Confirma telefone, UUID/geração e perda do histórico. Worker dono valida identidade e caminhos; apaga somente banco/WAL/SHM e diretório vazio, sem links ou remoção recursiva. Remove cadastro/índice/atribuição ativa com evento/auditoria atômicos. Preserva backups e mídias S3, rollback legado e recibos. state=deleting bloqueia register/conexão/dados até terminar; interrupção exige retomada explícita com a mesma identidade, sem recriar banco vazio. 202 não confirma exclusão; consultar tarefa compartilhada, disponível por sete dias mesmo após remover cadastro. Sem retry automático ou ENV nova; exige web e worker atualizados.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"9990100000200\",\n  \"storageId\": \"93b7b52a-64a9-4b56-b871-76adcdfac120\",\n  \"generation\": 1,\n  \"confirm\": true,\n  \"deleteHistory\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Consultar tarefa de migração, backup, restore ou limpeza da origem",
           "request": {
             "method": "GET",
@@ -1940,7 +1976,7 @@
               ],
               "query": []
             },
-            "description": "Novo cadastro Zapo permanece com autoConnect=false enquanto o worker dono prepara o backend. A confirmação depende de recibo persistido da mesma tentativa e dono, com backend e UUID/geração aplicáveis. Timeout não confirma fallback para Redis: sem recibo retorna 503 e mantém a sessão suspensa. Repetir register retoma a tentativa pendente; resposta RPC perdida pode ser resolvida por recibo já persistido de SQLite ou Redis escolhido explicitamente. Não recria banco vazio nem troca backend confirmado. Alterações de configuração são comparadas antes da gravação, preservando o descritor atual; conflitos incompatíveis retornam 409. Mudança real de intenção de conexão não é suprimida pelo debounce, e o worker serializa reload/inicialização por sessão. Em mobile primary, preserva credenciais, ativa autoConnect e solicita reconexão sem QR/SMS somente se a importação já estiver confirmada e o registro for válido. Importação pendente usa o fluxo administrativo do dispositivo principal. Webhooks recebidos são adicionados ou atualizados por ID antes da reconexão; destinos omitidos permanecem. Sem webhooks no corpo, preserva os existentes. HTTP 200 não confirma conexão online. Após deregister SQLite confirmado, preserva o banco histórico e permite novo perfil QR/tipo de pareamento somente no estado interno desvinculado e offline. A aplicação não pode enviar sessionStorage, sessionStorageUnlinked, sessionStorageTaskId, sessionStorageProvisionPending ou sessionStorageProvisioned nem alterar worker/provedor da sessão SQLite por esta rota. Suspensão de primário não limpa suas credenciais nem equivale à remoção completa do dispositivo.",
+            "description": "Novo cadastro Zapo permanece com autoConnect=false enquanto o worker dono prepara o backend. A confirmação depende de recibo persistido da mesma tentativa e dono, com backend e UUID/geração aplicáveis. Timeout não confirma fallback para Redis: sem recibo retorna 503 e mantém a sessão suspensa. Repetir register retoma a tentativa pendente; resposta RPC perdida pode ser resolvida por recibo já persistido de SQLite ou Redis escolhido explicitamente. Não recria banco vazio nem troca backend confirmado. Alterações de configuração são comparadas antes da gravação, preservando o descritor atual; conflitos incompatíveis retornam 409. Mudança real de intenção de conexão não é suprimida pelo debounce, e o worker serializa reload/inicialização por sessão. Em mobile primary, preserva credenciais, ativa autoConnect e solicita reconexão sem QR/SMS somente se a importação já estiver confirmada e o registro for válido. Importação pendente usa o fluxo administrativo do dispositivo principal. Webhooks recebidos são adicionados ou atualizados por ID antes da reconexão; destinos omitidos permanecem. Sem webhooks no corpo, preserva os existentes. HTTP 200 não confirma conexão online. Objeto vazio legado em webhooks persistidos é tratado como lista vazia, sem trocar backend ou credenciais. O corpo HTTP continua exigindo lista. Formatos persistidos não vazios inválidos são rejeitados, sem apagar destinos. Após deregister SQLite confirmado, preserva o banco histórico e permite novo perfil QR/tipo de pareamento somente no estado interno desvinculado e offline. A aplicação não pode enviar sessionStorage, sessionStorageUnlinked, sessionStorageTaskId, sessionStorageProvisionPending ou sessionStorageProvisioned nem alterar worker/provedor da sessão SQLite por esta rota. Suspensão de primário não limpa suas credenciais nem equivale à remoção completa do dispositivo.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"provider\": \"zapo\",\n  \"zapoWebVersion\": \"2.3000.1054821409\",\n  \"zapoWebClientProfile\": \"default\"\n}",
@@ -26733,7 +26769,7 @@
               ],
               "query": []
             },
-            "description": "Salva o contato na agenda sincronizada da sessão por meio da mutação\noficial de app-state `Contact` da Zapo. A operação é idempotente para\no mesmo número.\n\nQuando `user_id` é informado, ele deve ser um LID e tem prioridade para\nlocalizar no store da Zapo o PN exato usado no envelope do WhatsApp.\nSem `user_id`, a própria Zapo resolve o número para LID antes de salvar.\nA normalização brasileira de apresentação não é aplicada ao PN enviado\nao provider.\n",
+            "description": "Salva o contato na agenda sincronizada da sessão por meio da mutação\noficial de app-state `Contact` da Zapo. A operação é idempotente para\no mesmo número.\n\nQuando `user_id` é informado, ele deve ser um LID e tem prioridade para\nlocalizar no store da Zapo o PN exato usado no envelope do WhatsApp.\nSem `user_id`, a própria Zapo resolve o número para LID antes de salvar.\nA normalização brasileira de apresentação não é aplicada ao PN enviado\nao provider.\nErros conhecidos retornam explicação pública em pt-BR por padrão (ou en\nvia UNOAPI_API_LANGUAGE) e error_code estável. A mensagem não inclui\ndetalhes internos. Falha ao resolver identidade não comprova ausência\nde conta WhatsApp; indisponibilidade da consulta retorna 503.\nNão há retry automático; resultado incerto exige conferir a agenda.\n",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"phone_number\": \"5500000000002\",\n  \"full_name\": \"Contato Exemplo\",\n  \"first_name\": \"Contato\"\n}",
@@ -26768,7 +26804,7 @@
               ],
               "query": []
             },
-            "description": "Salva o contato na agenda sincronizada da sessão por meio da mutação\noficial de app-state `Contact` da Zapo. A operação é idempotente para\no mesmo número.\n\nQuando `user_id` é informado, ele deve ser um LID e tem prioridade para\nlocalizar no store da Zapo o PN exato usado no envelope do WhatsApp.\nSem `user_id`, a própria Zapo resolve o número para LID antes de salvar.\nA normalização brasileira de apresentação não é aplicada ao PN enviado\nao provider.\n",
+            "description": "Salva o contato na agenda sincronizada da sessão por meio da mutação\noficial de app-state `Contact` da Zapo. A operação é idempotente para\no mesmo número.\n\nQuando `user_id` é informado, ele deve ser um LID e tem prioridade para\nlocalizar no store da Zapo o PN exato usado no envelope do WhatsApp.\nSem `user_id`, a própria Zapo resolve o número para LID antes de salvar.\nA normalização brasileira de apresentação não é aplicada ao PN enviado\nao provider.\nErros conhecidos retornam explicação pública em pt-BR por padrão (ou en\nvia UNOAPI_API_LANGUAGE) e error_code estável. A mensagem não inclui\ndetalhes internos. Falha ao resolver identidade não comprova ausência\nde conta WhatsApp; indisponibilidade da consulta retorna 503.\nNão há retry automático; resultado incerto exige conferir a agenda.\n",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"phone_number\": \"5500000000002\",\n  \"user_id\": \"000000000000002@lid\",\n  \"full_name\": \"Contato Exemplo\",\n  \"first_name\": \"Contato\",\n  \"username\": \"contato_exemplo\"\n}",

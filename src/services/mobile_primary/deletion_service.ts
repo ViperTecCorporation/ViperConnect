@@ -1,20 +1,22 @@
 import { MobileDeviceDraft, MobileDeviceError, MOBILE_DRAFTS_KEY } from '../mobile_device_service'
 import { REGISTRATION_PREFIX } from './registration_service'
+import { SESSION_CONFIG_JSON_LUA } from '../session_config_json'
 
 export const MARK_MOBILE_DELETING = `
 if redis.call('HGET', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
 redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
 return 1`
 export const FINISH_MOBILE_DELETION = `
+${SESSION_CONFIG_JSON_LUA}
 if redis.call('HGET', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
 if KEYS[6] then
  local raw=redis.call('GET',KEYS[6]); if not raw then return 0 end
  local cfg=cjson.decode(raw)
- if cfg.mobilePrimaryDraftId~=ARGV[3] or cfg.mobilePrimaryDeleting~=true or cfg.autoConnect~=false or not cfg.sessionStorage or cfg.sessionStorage.backend~='sqlite' or cfg.sessionStorage.storageId~=ARGV[5] or cfg.sessionStorage.generation~=tonumber(ARGV[6]) or cfg.sessionStorage.state=='migrating' or cfg.sessionStorage.state=='restoring' then return 0 end
+ if cfg.mobilePrimaryDraftId~=ARGV[3] or cfg.mobilePrimaryDeleting~=true or cfg.autoConnect~=false or not cfg.sessionStorage or cfg.sessionStorage.backend~='sqlite' or cfg.sessionStorage.storageId~=ARGV[5] or cfg.sessionStorage.generation~=tonumber(ARGV[6]) or cfg.sessionStorage.state=='migrating' or cfg.sessionStorage.state=='restoring' or cfg.sessionStorage.state=='deleting' then return 0 end
  if not KEYS[7] or redis.call('GET',KEYS[7])~=ARGV[7] then return 0 end
  cfg.mobilePrimaryDraftId=''; cfg.mobilePrimaryImported=false; cfg.mobilePrimaryDeleting=false
  cfg.sessionStorageUnlinked=true; cfg.sessionStorage.state='offline'; cfg.autoConnect=false
- redis.call('SET',KEYS[6],cjson.encode(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[4])
+ redis.call('SET',KEYS[6],encode_session_config(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[4])
 end
 redis.call('DEL', KEYS[2])
 if KEYS[3] then redis.call('DEL', KEYS[3]) end

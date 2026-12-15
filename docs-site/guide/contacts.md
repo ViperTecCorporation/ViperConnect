@@ -181,6 +181,41 @@ Sem `user_id`, a sessão consulta o WhatsApp para resolver o LID antes da
 mutação. Se a identidade não puder ser resolvida, a API retorna erro explícito e
 não fabrica um mapeamento.
 
+### Mensagens de erro no painel e na API
+
+O painel exibe a explicação pública retornada pela API, em português por padrão
+ou inglês conforme `UNOAPI_API_LANGUAGE`. O status HTTP e o `error_code` simbólico
+continuam preservados; integrações devem usar esses campos, não comparar o texto.
+Não há nova permissão ou configuração: a autenticação e o isolamento da sessão
+continuam os mesmos. Exemplos de erros do cadastro:
+
+- `400`: explica qual campo está inválido (telefone, nome, LID ou username).
+- `404 zapo_contact_phone_not_found`: não foi possível resolver a identidade
+  WhatsApp antes de salvar. Confira DDI, DDD e número. O contato não foi salvo;
+  isso **não comprova que o número não usa WhatsApp**.
+- `409 zapo_client_not_connected` ou `zapo_session_owned_by_another_worker`:
+  confira a conexão e o worker responsável, em vez de repetir o cadastro.
+- `501 contact_book_not_configured`: cadastro na agenda indisponível na instância.
+- `503 zapo_contact_lookup_unavailable`: consulta temporariamente indisponível,
+  não um resultado negativo sobre o destinatário.
+
+Exemplo HTTP 404, sem dados reais:
+
+```json
+{
+  "error": "Não foi possível localizar o identificador WhatsApp deste contato. Confira o número com DDI e DDD. O contato não foi salvo; isso não confirma que o número não usa WhatsApp.",
+  "error_code": "zapo_contact_phone_not_found"
+}
+```
+
+Listagem, pesquisa e recuperação de criptografia também explicam os erros
+conhecidos, incluindo confirmação ausente e espera de cinco minutos. Falha ou
+timeout de recuperação não prova cancelamento nem desfaz uma alteração já feita.
+Erros internos desconhecidos permanecem genéricos, sem exibir stack, URLs privadas
+ou credenciais. O painel não tenta cadastrar, reenviar ou recuperar criptografia
+automaticamente. Resultado de salvamento não confirmado exige atualizar a agenda
+antes de repetir. A melhoria de mensagem não corrige por si só falhas do provider.
+
 ## Listar contatos da sessão
 
 ```bash

@@ -31,7 +31,7 @@ export async function routeCompatibilityValue(key: string, operation: 'get' | 's
 
 export function executeCompatibilityValue(phone: string, config: Config, operation: string, key: string, value?: string, ttl?: number) {
   assertLocalStorageOwner(config)
-  if (['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
+  if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
   if (compatibilityKeyOwner(key) !== phone) throw new SessionStorageError(403, 'session_storage_key_scope_invalid')
   const { openSessionDatabase } = module.require('./database')
   const db = openSessionDatabase(phone, config)
