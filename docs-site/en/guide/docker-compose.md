@@ -8,8 +8,8 @@ networking for telephony.
 ### Image integrity and retiring code hostpaths
 
 The integrated build checks the VoIP checkout's own Git root, immutable
-revision and version before compilation. Version 4.0.51 retains VoIP 0.1.76
-at `f7b12960dc3dd4b745caf0fe81296aebdfa13679`, Zapo 1.13.0 and stores 1.4.0.
+revision and version before compilation. Version 4.0.53 retains VoIP 0.1.76
+at `f7b12960dc3dd4b745caf0fe81296aebdfa13679`, with Zapo 1.14.0 and stores 1.5.0.
 An older folder inheriting its parent repository is not source proof and is
 rejected. The final-image checker requires the corrected recovery, SQLite/RPC,
 group and diagnostic modules as well as the embedded versions.

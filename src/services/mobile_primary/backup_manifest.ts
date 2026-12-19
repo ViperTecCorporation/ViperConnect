@@ -3,7 +3,7 @@ import { deserializeCompanionEpoch } from './companion_persistence'
 import { sameRegistrationPhone } from './registration_identity'
 import { isBackupVersionPair, type BackupZapoVersion, type BackupRedisStoreVersion } from './backup_compatibility'
 
-// Audited against @zapo-js/store-redis 1.4.0. Domain comes BEFORE the session ID.
+// Audited against @zapo-js/store-redis 1.4.0/1.5.0. Domain comes BEFORE the session ID.
 export const BACKUP_DOMAINS = ['auth', 'signal:reg', 'signal:spk', 'signal:meta', 'signal:pk', 'signal:pk:ids', 'signal:pk:avail', 'signal:kyberprekey', 'signal:kyberlr', 'signal:sess', 'signal:ident', 'sk', 'sk:grp', 'skd', 'appstate:key', 'appstate:key:idx', 'appstate:col', 'appstate:idx', 'appstate:idx:set', 'privtoken'] as const
 export const BACKUP_DATA_DOMAINS = ['msg', 'msg:idx', 'contact', 'contact_pn', 'thread'] as const
 export const BACKUP_UNO_DOMAINS = ['message', 'id', 'id_rev', 'key', 'message-status', 'jidmap', 'contact-name', 'contact-info', 'last-incoming'] as const

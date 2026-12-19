@@ -80,7 +80,7 @@ export async function handleSessionStorageRequest(request: any): Promise<any> {
     const owner = config.sessionStorage?.owner || config.server || 'server_1'
     if (owner !== storageOwner()) throw new SendError(409, 'session_storage_wrong_owner')
     if ((config.sessionStorage?.generation || 0) !== request.generation) throw new SendError(409, 'session_storage_generation_changed')
-    if (isIdentityRead(request.operation) && ['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) {
+    if (isIdentityRead(request.operation) && ['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) {
       throw new SendError(409, 'session_storage_operation_in_progress')
     }
     const args = storageWireDecode(request.args)
@@ -95,7 +95,7 @@ export async function handleSessionStorageRequest(request: any): Promise<any> {
       const name = request.operation.slice(5)
       if (!DATA_STORE_OPERATIONS.has(name)) throw new SendError(400, 'session_storage_invalid_operation')
       assertLocalStorageOwner(config)
-      if (['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) throw new SendError(409, 'session_storage_operation_in_progress')
+      if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) throw new SendError(409, 'session_storage_operation_in_progress')
       const { getDataStoreSqlite } = module.require('./data_store_sqlite.js') as typeof import('./data_store_sqlite')
       const data = await getDataStoreSqlite(request.phone, config)
       value = await (data as any)[name](...args)

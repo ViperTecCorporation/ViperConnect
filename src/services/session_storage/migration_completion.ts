@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { SESSION_CONFIG_JSON_LUA } from '../session_config_json'
 import type { MigrationResumeIntent } from './migrated_connection'
 import { SessionStorageDescriptor, SessionStorageError, SessionStorageRedis, validateSessionPhone, validateStorageDescriptor } from './types'
 
@@ -42,6 +43,7 @@ export async function prepareMigrationCompletion(redis: SessionStorageRedis, p: 
 /** Restore intent AND mark it consumed in the same transaction. A later manual
  * disconnect must never be undone when the worker resumes a pending cleanup. */
 export const RESUME_COMPLETED_MIGRATION_LUA = `
+${SESSION_CONFIG_JSON_LUA}
 if redis.call('GET',KEYS[3])~=ARGV[1] or redis.call('EXISTS',KEYS[4])==1 then return '' end
 local raw=redis.call('GET',KEYS[1]); local plan=redis.call('GET',KEYS[2]); if not raw or not plan then return '' end
 local cfg=cjson.decode(raw); local p=cjson.decode(plan); local s=cfg.sessionStorage; local e=cjson.decode(ARGV[2])
@@ -50,7 +52,7 @@ if p.resume=='pending' then
  if s.fixture==true or ARGV[4]~='1' then p.resume='skipped'; p.reason='external_effects_blocked'
  elseif ARGV[3]=='1' or cfg.autoConnect~=false then p.resume='skipped'; p.reason='client_or_intent_already_changed'
  elseif redis.call('EXISTS',KEYS[5])==1 then return ''
- else cfg.autoConnect=true; p.resume='enabled'; redis.call('SET',KEYS[1],cjson.encode(cfg)); redis.call('PUBLISH','unoapi-config:update',p.phone) end
+ else cfg.autoConnect=true; p.resume='enabled'; redis.call('SET',KEYS[1],encode_session_config(cfg)); redis.call('PUBLISH','unoapi-config:update',p.phone) end
 elseif p.resume=='enabled' then
  if cfg.autoConnect~=true or s.fixture==true or ARGV[4]~='1' then p.resume='skipped'; p.reason='intent_changed'
  elseif ARGV[3]=='1' then p.resume='requested'

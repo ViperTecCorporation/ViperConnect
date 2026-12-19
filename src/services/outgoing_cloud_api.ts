@@ -19,6 +19,7 @@ import { webhookContactCacheQueue } from './webhook_contact_cache_queue'
 import { removeProviderMessageIds } from './messages/provider_message_identity'
 import { assertChatwootMediaIntegrity } from './messages/webhook_media_integrity'
 import { assertQueueOperationActive, queueRequestSignal, webhookObservationHeaders } from './queue_delivery_context'
+import { prepareAutomationEchoes } from './messages/automation_metadata'
 
 export const isWebhookCircuitFailureStatus = (status: number) => (
   status === 408 || status === 425 || status === 429 || status >= 500
@@ -343,6 +344,11 @@ export class OutgoingCloudApi implements Outgoing {
         return
       }
     }
+    const hasEchoes = message?.entry?.some((entry: any) => entry?.changes?.some((change: any) => change?.value?.message_echoes?.length))
+    const automationStore = hasEchoes && isChatwootWebhook(webhook)
+      ? await (async () => { const config = await this.getConfig(phone); return (await config.getStore(phone, config)).dataStore })()
+      : undefined
+    await prepareAutomationEchoes(message, isChatwootWebhook(webhook), automationStore)
     const v: any = (message as any)?.entry?.[0]?.changes?.[0]?.value || {}
     // Keep Cloud API phone fields phone-only. LID/BSUID must travel in user_id/from_user_id.
     try {

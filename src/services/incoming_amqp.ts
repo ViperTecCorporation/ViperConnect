@@ -20,6 +20,7 @@ import { assertSessionConfigRegistered } from './session_storage/connection_regi
 import { createHash } from 'node:crypto'
 import { StorageReadCoalescer } from './session_storage/read_coalescer'
 import { storageReadLimiter } from './session_storage/read_limiter'
+import { validateMessageAutomation } from './messages/automation_metadata'
 
 const groupPictureReads = new StorageReadCoalescer()
 const GROUP_PICTURE_READ_TIMEOUT_MS = 15000
@@ -163,6 +164,7 @@ export class IncomingAmqp implements Incoming {
   }
 
   public async send(phone: string, payload: object, options: object = {}) {
+    validateMessageAutomation(payload)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const body = payload as any
     const { status, type, to } = body
@@ -220,6 +222,7 @@ export class IncomingAmqp implements Incoming {
   }
 
   public async recoverDelivery(phone: string, payload: object, options: object = {}) {
+    validateMessageAutomation(payload)
     const body = payload as any
     const config = await this.getConfig(phone)
     const id = `${body?.message_id || body?.messageId || body?.id || uuid()}`

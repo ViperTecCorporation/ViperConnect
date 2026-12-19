@@ -10,7 +10,7 @@ export function assertSessionEffectsAllowed(config: Pick<Config, 'sessionStorage
   if (config.sessionStorage?.fixture || process.env.UNOAPI_STORAGE_SYNTHETIC_ONLY === 'true') {
     throw new SendError(409, 'session_storage_fixture_external_effects_forbidden')
   }
-  if (['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) {
+  if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) {
     throw new SendError(409, 'session_storage_operation_in_progress')
   }
 }
@@ -58,6 +58,7 @@ export function storageWireDecode(value: any, depth = 0): any {
 export const DATA_STORE_OPERATIONS = new Set([
   'loadKey', 'setKey', 'loadMessage', 'loadMessageExact', 'findMessageWithSecret', 'setUnoId',
   'setMediaPayload', 'loadMediaPayload', 'setImageUrl', 'removeImageUrl', 'getImageUrl',
+  'bindMessageAutomation', 'loadMessageAutomation',
   'setGroupMetada', 'getGroupMetada', 'loadUnoId', 'loadProviderId', 'setStatus', 'loadStatus',
   'getJid', 'setJid', 'setMessage', 'getContactName', 'setContactName', 'getContactInfo', 'setContactInfo',
   'getLastIncomingKey', 'setLastIncomingKey', 'loadTemplates', 'setTemplates',

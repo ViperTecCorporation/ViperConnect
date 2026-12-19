@@ -21,6 +21,8 @@ import { outgoingViewOnceWebhook } from '../services/messages/outgoing_view_once
 import { addProviderMessageIds } from '../services/messages/provider_message_identity'
 import { resolveProviderMessageId } from '../services/message_id_map'
 import { recordSessionWebhookStatuses } from '../services/messages/session_message_status'
+import { validateMessageAutomation, withoutMessageAutomation } from '../services/messages/automation_metadata'
+import { SendError } from '../services/send_error'
 
 type RetryContext = {
   countRetries: number
@@ -224,6 +226,7 @@ export class IncomingJob {
                     ...outgoingEditWebhook(payload, timestamp),
                     ...outgoingViewOnceWebhook(payload),
                     ...outgoingForwardedWebhook(payload),
+                    ...(payload.automation ? { automation: { ...payload.automation } } : {}),
                   },
                 ],
               },
@@ -316,7 +319,8 @@ export class IncomingJob {
       return this.consumeProviderOperation(phone, a)
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const payload: any = a.payload
+    const payload: any = { ...a.payload }
+    validateMessageAutomation(payload)
     const idUno: string = a.id || payload?.message_id || payload?.messageId || uuid()
     const options: object = { ...(a.options || {}), unoMessageId: idUno }
     const waId = normalizeUserOrGroupIdForWebhook(payload?.to || payload?.recipient_id || phone)
@@ -327,6 +331,16 @@ export class IncomingJob {
     // Status operations target an existing message by definition. Their
     // idempotency is handled by the provider adapter using the requested state.
     const isStatusOperation = !!payload?.status
+    if (!isStatusOperation && (payload.automation || a.action === 'recover_delivery')) {
+      const { dataStore } = await config.getStore(phone, config)
+      if (!payload.automation) payload.automation = await dataStore.loadMessageAutomation?.(idUno)
+      if (payload.automation) {
+        if (!dataStore.bindMessageAutomation) throw new SendError(501, 'automation_storage_unsupported')
+        // Persist before any network send. Metadata failure must never silently
+        // turn an authenticated automatic message into an unlabelled echo.
+        await dataStore.bindMessageAutomation(idUno, payload.automation)
+      }
+    }
     // Idempotency guard: skip a new send if this UNO id looks already processed.
     let alreadyProcessed = false
     let successfulSend = false
@@ -359,6 +373,7 @@ export class IncomingJob {
         const providerId = await dataStore.loadProviderId?.(idUno) || acknowledgedKey?.id
         const resumedIdentities = new Map<string, string>()
         if (providerId && providerId !== idUno) resumedIdentities.set(idUno, providerId)
+        if (payload.automation) await dataStore.bindMessageAutomation!(idUno, payload.automation, providerId ? [providerId] : [])
         const pending = (payload?.context || a.options?.videoTranscoded) ? await loadReplyWarning(phone, idUno) : undefined
         await this.publishConfirmedStatus(phone, config, payload, idUno, pending?.timestamp || timestamp,
           resumedIdentities, previousStatus, pending?.warnings)
@@ -391,7 +406,7 @@ export class IncomingJob {
     const identities = new Map<string, string>()
     let confirmedStatusPublished = false
     try {
-      response = await this.incoming.send(phone, payload, options)
+      response = await this.incoming.send(phone, withoutMessageAutomation(payload), options)
     } catch (error) {
       // A receipt/update failure is not a failed send of the original message.
       // Keep the queue error observable without publishing a fabricated status.
@@ -430,6 +445,7 @@ export class IncomingJob {
       const idProvider: string = `${(await dataStore.loadProviderId?.(returnedId)) || returnedId}`
       // A response that only repeats the Uno ID is not proof of a provider ID.
       if (idProvider !== idUno) identities.set(idUno, idProvider)
+      if (payload.automation && !error) await dataStore.bindMessageAutomation!(idUno, payload.automation, [idProvider])
       const referenceId = outgoingEditWebhook(payload, timestamp).context?.id
         || payload?.context?.id || payload?.context?.message_id || payload?.reaction?.message_id
       if (referenceId) {

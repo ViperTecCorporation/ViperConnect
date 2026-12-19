@@ -51,7 +51,7 @@ export class SessionStorageMaintenanceCoordinator {
   }
 
   private async pendingRecovery(phone: string, config: CoordinatorConfig) {
-    if (config.sessionStorageTaskId || ['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) return true
+    if (config.sessionStorageTaskId || ['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) return true
     const id = await this.deps.redis.get(`unoapi-session-storage:current-task:${phone}`)
     if (!id || !/^[a-f0-9-]{36}$/i.test(id)) return false
     const raw = await this.deps.redis.get(`unoapi-session-storage:journal:${phone}:${id}`)

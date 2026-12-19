@@ -2,6 +2,11 @@ import { remainingMobileWebhooks, mergeMobileWebhooks } from '../../src/services
 
 describe('mobile integration webhook selection', () => {
   const hooks = [{ id: 'a', url: 'https://example.test/a' }, { id: 'b', url: 'https://example.test/b' }]
+  test('repairs only an empty legacy object and never discards malformed nonempty destinations', () => {
+    expect(mergeMobileWebhooks({}, hooks)).toEqual(hooks)
+    expect(mergeMobileWebhooks(mergeMobileWebhooks({}, hooks), hooks)).toEqual(hooks)
+    for (const current of [{ a: hooks[0] }, 'invalid']) expect(() => mergeMobileWebhooks(current, hooks)).toThrow('session_webhooks_invalid')
+  })
   test('accepts ViperChat urlAbsolute for registration and exact removal', () => {
     const hook = { id: 'viperchat', urlAbsolute: 'https://example.test/webhooks/whatsapp/inbox' }
     expect(mergeMobileWebhooks(hooks, [hook])).toEqual([...hooks, hook])

@@ -36,7 +36,7 @@ export const autoConnect = async (
       const phone = phones[i]
       try {
         const config = await getConfig(phone)
-        if (config.sessionStorage?.fixture || ['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) continue
+        if (config.sessionStorage?.fixture || ['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) continue
         if (workerEngine && resolveWhatsAppEngine(config.provider) !== workerEngine) {
           continue
         }
@@ -52,7 +52,7 @@ export const autoConnect = async (
       const phone = phones[i]
       try {
         const config = await getConfig(phone)
-        if (config.sessionStorage?.fixture || ['migrating', 'restoring'].includes(config.sessionStorage?.state || '')) continue
+        if (config.sessionStorage?.fixture || ['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state || '')) continue
         if (workerEngine && resolveWhatsAppEngine(config.provider) !== workerEngine) {
           logger.info(`Ignore connecting phone ${phone} provider ${config.provider}...`)
           continue;

@@ -1,5 +1,22 @@
 # Transicao incremental Baileys -> Zapo
 
+## Atualização 1.14 / ViperConnect 4.0.53
+
+SDK oficial `zapo-js` 1.14.0 com stores Redis/SQLite 1.5.0. Os stores preservam
+`advAccountType`; SQLite aplica a migração aditiva `0023`, sem apagar identidade.
+Backups manuais aceitam o novo par exato e os pares históricos já auditados.
+Os patches de geração/liveness foram revisados em ambos os formatos CJS/ESM
+sobre os pacotes pristinos 1.13.0 e 1.14.0; fontes/versões desconhecidas falham.
+`WA_VERSION` continua `2.3000.1055156383`, com os overrides e a recuperação
+existentes. Defaults de segurança do SDK permanecem, sem canário disable-PQ.
+
+Upstream acrescenta coex enrollment, agendamento/cancelamento e mídia de
+newsletter, mas seus adapters/rotas ViperConnect não foram implementados.
+O plugin `@vipertec/zapo-voip` 1.0.0-viper.7 e o serviço VoIP 0.1.76/revisão
+`f7b12960dc3dd4b745caf0fe81296aebdfa13679` permanecem: não anunciar os fixes
+de VoIP upstream como incorporados. Evidências sintéticas e limites em
+[validação 1.14](zapo-1.14-dev-validation-20261219.md). Publicar não atualiza produção.
+
 ## Consolidação de liveness 4.0.51
 
 A 4.0.51 incorpora os hostpatches de recuperação inicial, poda SQLite com
@@ -17,7 +34,7 @@ e atualização manual estão em
 ## Recuperacao automatica do transporte
 
 A versão Web passa por `VIPERCONNECT_ZAPO_CONNECTION_POLICY`, cujo padrão é
-`WA_VERSION`, exportado pelo SDK instalado (`zapo-js` 1.13.0 nesta atualização,
+`WA_VERSION`, exportado pelo SDK instalado (`zapo-js` 1.14.0 nesta atualização,
 Web `2.3000.1055156383`). Não há uma revisão Web duplicada no ViperConnect:
 atualizar o SDK atualiza o padrão, sem buscar uma versão na rede a cada conexão.
 Web usa `recoverFromClientTooOld=true`: a Zapo busca a revisão atual após 405
@@ -33,7 +50,7 @@ tentativa, não persistido. Mobile Primary preserva a política anterior e
 Após a retirada da 4.0.49, o guard por instância deduplica também o fetch de
 versão do SDK e impede que o resultado altere o override de um cliente/episódio
 cancelado ou substituído. O hook interno `runClientTooOldRecover` e os setters
-públicos de auth são auditados nos SDKs 1.12.2/1.13.0; ausência de capability
+públicos de auth são auditados nos SDKs 1.12.2/1.13.0/1.14.0; ausência de capability
 falha explicitamente com `zapo_sdk_recovery_unsupported_runtime`. Não instala
 um patch de protótipo global. A fábrica consulta a inicialização pendente antes
 do cache, evitando retornar um cliente cujo primeiro `connect()` não terminou.
@@ -67,7 +84,7 @@ Na 4.0.50, `patch-zapo-inbound-liveness.cjs` é executado depois do patch de
 geração e exige o marcador `VIPER_ZAPO_INBOUND_LIVENESS_V2` nos seis artefatos
 CJS/ESM de WaComms, WaNodeTransport e WaClientFactory. O V1 intermediário nunca
 foi publicado e tem migração local auditada/idempotente para V2. Instalação nova
-também é validada sobre o pacote 1.13.0 pristino; outra versão/fonte falha.
+também é validada sobre os pacotes 1.13.0/1.14.0 pristinos; outra versão/fonte falha.
 
 O novo estágio classifica/responde somente IQ result/error correlacionado, sem
 reter um dos oito slots de negócio. Isso resolve a saturação reproduzida por
@@ -79,7 +96,7 @@ filtros ativos seguem o caminho original, sem garantia nova de prioridade.
 Esse ajuste não é garantia nova de drain de manutenção PQ em migração/backup.
 
 `scripts/patch-zapo-transport.cjs` isola a fila de handlers e o caminho de recibos
-pela sessão Noise/geração de origem na Zapo 1.13.0. O `postinstall` valida ambas
+pela sessão Noise/geração de origem na Zapo 1.13.0/1.14.0. O `postinstall` valida ambas
 as distribuições CJS/ESM antes de aplicar; outra versão ou âncora divergente falha.
 O contexto assíncrono só é ativo durante o handler: timers permanentes de
 keepalive não ficam vinculados para sempre à primeira conexão. Não altera chaves,
@@ -340,7 +357,7 @@ Estados permitidos: `nao iniciado`, `adapter`, `testado`, `documentado`, `conclu
 | Eventos | message, receipt, addon, connection, group e username | event map/MEX | testado |
 | Privacy token | consulta, bootstrap e cache | privacy token | testado |
 | Passkey | bridge WebAuthn externo | `signPasskeyAssertion` | testado |
-| Coexistencia | fluxo Meta especifico atual | sem coordinator equivalente documentado | sem capability |
+| Coexistencia | fluxo Meta especifico atual | coordinator mobile coex no SDK 1.14, sem adapter/rota Uno | sem capability |
 | Chamadas | receber, rejeitar e fazer bridge de áudio ao vivo | plugin dedicado `vendor/zapo-voip`, `client.voip` | testado |
 | Status | publicar e receber `status@broadcast` | `client.status` e evento message | testado |
 | Catálogo | produto compartilhado e pedido itemizado no webhook | `productMessage`, `orderMessage` e `BizQueryOrder` | concluido |

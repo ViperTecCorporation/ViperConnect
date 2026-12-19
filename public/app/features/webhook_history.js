@@ -1,4 +1,4 @@
-import { escapeHtml } from '../core/html.js?v=4.0.51-ac3f82c0';
+import { escapeHtml } from '../core/html.js?v=4.0.53-975f2991';
 export function renderWebhookHistory(snapshots, loading, error) {
     return `<section class="section"><h2>Restaurar webhooks anteriores</h2>
     <p>Histórico exclusivo do administrador. A restauração mantém os IDs e deixa os webhooks desativados. Revise o destino antes de ativá-los; mensagens antigas não serão reenviadas.</p>

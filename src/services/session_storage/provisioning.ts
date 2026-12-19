@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { SESSION_CONFIG_JSON_LUA } from '../session_config_json'
 import { getRedis } from '../redis'
 import { SessionStorageError, validateSessionPhone, validateStorageDescriptor } from './types'
 
@@ -14,7 +15,7 @@ export function createProvisionPending(autoConnect: boolean): ProvisionPending {
 export function assertProvisionPending(config: any, id: string, owner: string): asserts id is string {
   if (!uuid.test(id || '') || config?.provider !== 'zapo' || config.server !== owner || config.autoConnect !== false
     || config.sessionStorageProvisionPending?.id !== id || typeof config.sessionStorageProvisionPending.autoConnect !== 'boolean'
-    || config.sessionStorage?.fixture || config.mobilePrimaryDeleting || ['migrating', 'restoring'].includes(config.sessionStorage?.state)) {
+    || config.sessionStorage?.fixture || config.mobilePrimaryDeleting || ['migrating', 'restoring', 'deleting'].includes(config.sessionStorage?.state)) {
     throw new SessionStorageError(409, 'session_storage_provision_changed')
   }
 }
@@ -25,7 +26,7 @@ export function confirmedProvisionReceipt(config: any, id: string, owner: string
     try { validateStorageDescriptor(storage) } catch { throw new SessionStorageError(409, 'session_storage_provision_unconfirmed') }
   }
   if (!uuid.test(id || '') || config?.provider !== 'zapo' || config.server !== owner || !receipt || receipt.id !== id || receipt.owner !== owner
-    || !['redis', 'sqlite'].includes(receipt.backend) || config.mobilePrimaryDeleting || storage?.fixture || ['migrating', 'restoring'].includes(storage?.state)
+    || !['redis', 'sqlite'].includes(receipt.backend) || config.mobilePrimaryDeleting || storage?.fixture || ['migrating', 'restoring', 'deleting'].includes(storage?.state)
     || receipt.backend === 'redis' && (storage || receipt.generation !== 0 || receipt.storageId !== undefined)
     || receipt.backend === 'sqlite' && (!storage || storage.backend !== 'sqlite' || storage.owner !== owner || receipt.storageId !== storage.storageId || receipt.generation !== storage.generation)) {
     throw new SessionStorageError(409, 'session_storage_provision_unconfirmed')
@@ -37,16 +38,18 @@ export function confirmedProvisionReceipt(config: any, id: string, owner: string
 // Both operations compare the exact raw configuration, including destination,
 // owner, intent, pending ID and storage generation. No reply alone enables a socket.
 export const RECORD_PROVISION_LUA = `
+${SESSION_CONFIG_JSON_LUA}
 if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
 local cfg=cjson.decode(ARGV[1]); local p=cfg.sessionStorageProvisionPending
 if type(p)~='table' or p.id~=ARGV[2] or cfg.autoConnect~=false or cfg.provider~='zapo' or cfg.server~=ARGV[3] then return 0 end
-cfg.sessionStorageProvisioned=cjson.decode(ARGV[4]); redis.call('SET',KEYS[1],cjson.encode(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[5]); return 1`
+cfg.sessionStorageProvisioned=cjson.decode(ARGV[4]); redis.call('SET',KEYS[1],encode_session_config(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[5]); return 1`
 export const CONFIRM_PROVISION_LUA = `
+${SESSION_CONFIG_JSON_LUA}
 if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end
 local cfg=cjson.decode(ARGV[1]); local p=cfg.sessionStorageProvisionPending; local r=cfg.sessionStorageProvisioned
 if type(p)~='table' or p.id~=ARGV[2] or type(r)~='table' or r.id~=ARGV[2] or r.owner~=ARGV[3] or cfg.autoConnect~=false then return 0 end
 cfg.autoConnect=p.autoConnect; cfg.sessionStorageProvisionPending=cjson.null
-redis.call('SET',KEYS[1],cjson.encode(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[4]); return 1`
+redis.call('SET',KEYS[1],encode_session_config(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[4]); return 1`
 
 export async function recordProvisionReceipt(phone: string, raw: string, receipt: ProvisionReceipt) {
   validateSessionPhone(phone)

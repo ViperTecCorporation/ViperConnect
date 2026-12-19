@@ -23,7 +23,7 @@ export async function unlinkSqlitePrimary(phone: string, config: Config, draftId
   deps: PrimaryUnlinkDependencies = dependencies) {
   assertLocalStorageOwner(config)
   if (!isSqliteSession(config) || !draftId || draftId !== config.mobilePrimaryDraftId || config.mobilePrimaryDeleting !== true
-    || config.autoConnect !== false || ['migrating', 'restoring'].includes(config.sessionStorage!.state)
+    || config.autoConnect !== false || ['migrating', 'restoring', 'deleting'].includes(config.sessionStorage!.state)
     || deps.hasClient(phone)) throw new SessionStorageError(409, 'session_storage_primary_unlink_requires_suspension')
   const assertFence = async () => {
     if (!fence || fence.key !== `unoapi-lease:zapo-session:${phone}` || typeof fence.token !== 'string' || !/^[a-f0-9-]{36}$/i.test(fence.token)

@@ -22,7 +22,7 @@ export class ContactSyncService implements ContactSync {
     const config = await this.loadConfig(phone)
     if (config.provider !== 'zapo') throw new SendError(409, 'contact_sync_requires_zapo')
     if (config.sessionStorage?.backend !== 'sqlite') throw new SendError(501, 'contact_sync_requires_sqlite')
-    if (['migrating', 'restoring'].includes(config.sessionStorage.state)) throw new SendError(409, 'session_storage_operation_in_progress')
+    if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage.state)) throw new SendError(409, 'session_storage_operation_in_progress')
     let result: unknown
     if (!isStorageWorker() || config.sessionStorage.owner !== storageOwner()) result = await this.rpc<T>(phone, config, operation, [input])
     else {

@@ -24,7 +24,7 @@ export function queryLocalContactSyncPage(phone: string, config: Config, query: 
   assertLocalStorageOwner(config)
   if (!query || typeof query !== 'object' || Array.isArray(query)) throw new SendError(400, 'session_storage_contact_sync_query_invalid')
   if (config.sessionStorage?.backend !== 'sqlite') throw new SendError(409, 'session_storage_contact_sync_requires_sqlite')
-  if (['migrating', 'restoring'].includes(config.sessionStorage.state)) throw new SendError(409, 'session_storage_operation_in_progress')
+  if (['migrating', 'restoring', 'deleting'].includes(config.sessionStorage.state)) throw new SendError(409, 'session_storage_operation_in_progress')
   const scope = `${phone}:${config.sessionStorage.storageId}:${config.sessionStorage.generation}`
   let current: PageCursor = { scope, phase: 'shadow', after: '' }
   if (query.cursor) {

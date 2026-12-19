@@ -29,6 +29,34 @@ const response = () => {
 describe('RegistrationController connection type policy', () => {
   beforeEach(() => { jest.clearAllMocks(); setConfigMock.mockReset(); storedConfigMock.mockReset(); (sessionStorageRpc as jest.Mock).mockReset().mockResolvedValue({ backend: 'redis' }); jest.mocked(confirmSessionStorageProvision).mockReset().mockResolvedValue({ id: 'synthetic', owner: 'server_1', backend: 'redis', generation: 0 }) })
 
+  test.each(['redis', 'sqlite'])('existing %s primary accepts legacy empty webhook object without provisioning or changing identity', async backend => {
+    let raw: any = { ...defaultConfig, provider: 'zapo', server: 'mobile_lab', mobilePrimaryDraftId: 'synthetic', mobilePrimaryImported: true, autoConnect: true, webhooks: {},
+      ...(backend === 'sqlite' ? { sessionStorage: { backend, storageId: '12345678-1234-4234-8234-123456789abc', owner: 'mobile_lab', generation: 2, state: 'active' } } : {}) }
+    const before = JSON.parse(JSON.stringify(raw)), reload = mockDeep<Reload>()
+    storedConfigMock.mockImplementation(async () => raw)
+    setConfigMock.mockImplementation(async (_phone, patch) => { raw = { ...raw, ...patch } })
+    const controller = new RegistrationController(async () => ({ ...raw, webhooks: Array.isArray(raw.webhooks) ? raw.webhooks : [] }), reload, mockDeep<Logout>())
+    const res = response(), hook = { id: 'default', urlAbsolute: 'https://example.test/hook' }
+    await controller.register({ params: { phone: '5511000000000' }, body: { webhooks: [hook], connectionType: 'qrcode' }, headers: {}, query: {} } as any, res)
+    expect(res.status).toHaveBeenCalledWith(200); expect(raw.webhooks).toEqual([hook])
+    expect(raw.mobilePrimaryDraftId).toBe(before.mobilePrimaryDraftId); expect(raw.sessionStorage).toEqual(before.sessionStorage)
+    expect(sessionStorageRpc).not.toHaveBeenCalled(); expect(confirmSessionStorageProvision).not.toHaveBeenCalled()
+    expect(reload.run).not.toHaveBeenCalled()
+    await controller.register({ params: { phone: '5511000000000' }, body: { webhooks: [hook] }, headers: {}, query: {} } as any, response())
+    expect(raw.webhooks).toEqual([hook]); expect(reload.run).not.toHaveBeenCalled()
+  })
+
+  test.each([{ existing: { unexpected: { url: 'https://example.test/preserve' } }, incoming: [{ id: 'default', url: 'https://example.test/new' }], status: 409, code: 'session_webhooks_invalid' },
+    { existing: [], incoming: {}, status: 400, code: 'mobile_webhooks_invalid' }])('invalid primary hooks return a stable error without erasing data: $code', async ({ existing, incoming, status, code }) => {
+    const raw: any = { ...defaultConfig, provider: 'zapo', mobilePrimaryDraftId: 'synthetic', webhooks: existing }
+    storedConfigMock.mockResolvedValue(raw)
+    const reload = mockDeep<Reload>(), res = response()
+    await new RegistrationController(async () => ({ ...raw, webhooks: [] }), reload, mockDeep<Logout>()).register({ params: { phone: '5511000000000' }, body: { webhooks: incoming }, headers: {}, query: {} } as any, res)
+    expect(res.status).toHaveBeenCalledWith(status); expect(res.json).toHaveBeenCalledWith({ status: 'error', message: code })
+    expect(setConfigMock).not.toHaveBeenCalled(); expect(reload.run).not.toHaveBeenCalled(); expect(sessionStorageRpc).not.toHaveBeenCalled()
+    expect(raw.webhooks).toBe(existing)
+  })
+
   test.each([[' 2.3000.123 ', '2.3000.123'], ['', ''], [null, '']])('normalizes and persists a manual Web version before requesting reload: %j', async (input, expected) => {
     let saved: any = { ...defaultConfig, provider: 'zapo', zapoWebVersion: '2.3000.111' }
     storedConfigMock.mockImplementation(async () => saved)

@@ -1,7 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-// Server-only, reviewed against zapo-js 1.13.0. Do not silently carry this patch
+// Server-only, reviewed against zapo-js 1.13.0 and 1.14.0 (identical comms/node sources). Do not silently carry this patch
 // into another SDK release: its internal lifecycle must be reviewed again.
 const marker = '// VIPER_ZAPO_TRANSPORT_GENERATION_V1'
 const once = (source, before, after) => {
@@ -94,7 +94,7 @@ function patchWaNodeTransport(input) {
 }
 function patchInstalledZapoTransport(root = process.cwd()) {
   const base = path.join(root, 'node_modules', 'zapo-js')
-  if (JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')).version !== '1.13.0') {
+  if (!['1.13.0', '1.14.0'].includes(JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')).version)) {
     throw new Error('zapo_transport_patch_unsupported_version')
   }
   // Validate all four files before modifying any of them.

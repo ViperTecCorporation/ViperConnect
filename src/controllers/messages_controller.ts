@@ -49,6 +49,7 @@ import { normalizeOutgoingLocation } from '../services/messages/outgoing_locatio
 import { outgoingViewOnce } from '../services/messages/outgoing_view_once'
 import { outgoingForwarded } from '../services/messages/outgoing_forwarded'
 import { videoQuality } from '../services/video_profile'
+import { validateMessageAutomation } from '../services/messages/automation_metadata'
 
 export class MessagesController {
   protected endpoint = 'messages'
@@ -96,6 +97,7 @@ export class MessagesController {
     const requestId = `${Array.isArray(requestIdHeader) ? requestIdHeader[0] : requestIdHeader || randomUUID()}`
     payload._requestId = requestId
     try {
+      validateMessageAutomation(payload)
       outgoingViewOnce(payload)
       outgoingForwarded(payload)
       if (payload?.type === 'video') videoQuality(payload.video?.quality)
@@ -195,6 +197,7 @@ export class MessagesController {
       useUserDevicesCache: false,
     }
     try {
+      validateMessageAutomation(payload)
       outgoingViewOnce(payload)
       outgoingForwarded(payload)
       if (payload?.type === 'location') payload.location = normalizeOutgoingLocation(payload.location)

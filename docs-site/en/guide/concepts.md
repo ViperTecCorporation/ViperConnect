@@ -26,7 +26,7 @@ POST /v15.0/{session}/messages
 The initial WhatsApp Web version follows this precedence: the session's Manager
 value → owning worker's `ZAPO_WEB_VERSION` → the installed Zapo SDK's `WA_VERSION`.
 A blank Manager value inherits the worker; an unset/blank ENV inherits the SDK.
-In Zapo 1.13.0 this is `2.3000.1055156383`: upgrading the dependency updates the
+In Zapo 1.14.0 this is `2.3000.1055156383`: upgrading the dependency updates the
 default without another revision pinned in ViperConnect or a network lookup on
 each connection. Existing overrides are preserved: leave both the session field
 and ENV blank to follow the SDK. This is neither the product's `4.x` version nor
@@ -94,7 +94,7 @@ an already-running handler cannot send its receipt through the new connection.
 Outbound messages are not automatically replayed. Existing inbound redelivery and
 deduplication remain responsible for recovery. Credentials, persistent data,
 certificate checks and PQ policy are unchanged. This Node-only fix covers both
-CJS/ESM distributions of Zapo 1.13.0; another SDK version requires review and
+CJS/ESM distributions of reviewed Zapo 1.13.0 and 1.14.0; another SDK version requires review and
 installation fails explicitly instead of silently applying an outdated patch.
 
 The watchdog still samples local transport state every 15s without extra pings.

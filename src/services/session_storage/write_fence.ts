@@ -4,7 +4,7 @@ import { assertLocalStorageOwner, isSqliteSession } from './routing'
 import { SessionStorageError } from './types'
 
 function matching(selected: Config, current: Config) {
-  if (['migrating', 'restoring'].includes(current.sessionStorage?.state || '')) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
+  if (['migrating', 'restoring', 'deleting'].includes(current.sessionStorage?.state || '')) throw new SessionStorageError(409, 'session_storage_operation_in_progress')
   const before = selected.sessionStorage, now = current.sessionStorage
   if (!now || now.backend !== 'sqlite' || !before || now.storageId !== before.storageId || now.generation !== before.generation || now.owner !== before.owner) {
     throw new SessionStorageError(409, 'session_storage_generation_changed')

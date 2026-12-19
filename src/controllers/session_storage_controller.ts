@@ -15,6 +15,7 @@ export interface SessionStorageGateway {
   explore?(phone: string, query: unknown): Promise<unknown>
   mutate?(phone: string, body: unknown): Promise<unknown>
   restoreUpload?(phone: string, source: Readable, bytes: number): Promise<unknown>
+  delete?(phone: string, body: unknown): Promise<unknown>
 }
 
 /** Mounted under manager; every operation is admin-only and dispatched to the owner. */
@@ -56,6 +57,12 @@ export function sessionStorageRouter(gateway: SessionStorageGateway, identity = 
     return gateway.migrate(req.params.phone, req.body)
   }, true))
   router.get('/:phone/storage/tasks/:taskId', run(req => gateway.task(req.params.phone, req.params.taskId)))
+  router.post('/:phone/storage/deletions', run(req => {
+    const { validateStorageDeletion } = module.require('../services/session_storage/deletion') as typeof import('../services/session_storage/deletion')
+    const input = validateStorageDeletion(req.params.phone, req.body)
+    if (!gateway.delete) throw new SessionStorageError(503, 'session_storage_delete_unavailable')
+    return gateway.delete(req.params.phone, input)
+  }, true))
   router.post('/:phone/storage/backups', run(req => {
     if (!req.body || req.body.confirm !== true || Object.keys(req.body).join(',') !== 'confirm') throw new SessionStorageError(400, 'session_storage_confirmation_required')
     return gateway.backup(req.params.phone, req.body)

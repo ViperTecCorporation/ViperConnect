@@ -4,6 +4,26 @@ description: Isolated Docker Desktop development environment for the mobile-prim
 
 # Local mobile-primary lab
 
+## Integration registration and empty webhooks
+
+For an already imported Mobile Primary, `register` accepts the legacy empty
+object `{}` in **stored** webhooks as an empty list. This fixes generic ViperChat
+validation failures without switching storage, reimporting credentials or
+reconnecting a session when only webhooks changed. It applies to Redis and
+SQLite regardless of the default for new sessions. Omitted existing destinations
+are preserved.
+
+Configuration Lua writers in provisioning, migration, connection state, backup
+and removal preserve `webhooks: []`. This is not a general serializer for
+arbitrary arrays. Invalid nonempty objects/values are not erased or silently
+treated as an empty list: registration returns `409 session_webhooks_invalid`.
+Invalid primary webhook input returns `400 mobile_webhooks_invalid`, with a
+machine-readable `error_code`. HTTP input still requires a list, not an object.
+
+No bulk migration, permission or environment changes are required. Both web and
+workers must be updated in the next release to apply all paths. Local source or
+documentation changes do not update production or prove a customer's connection.
+
 ## New companion preparation and history export
 
 The store normalizes the legacy setting `unoapi-zapo:` to `unoapi:zapo:`.
@@ -188,8 +208,8 @@ The compiler watches backend, frontend, public assets and scripts. Compiled file
 
 ## Encrypted device backup
 
-Manual Redis backups run on **Zapo 1.13.0 / store-redis 1.4.0** and accept
-that pair plus legacy **1.9.0, 1.11.0, 1.12.0, 1.12.1 or 1.12.2 / store 1.3.0**,
+Manual Redis backups run on **Zapo 1.14.0 / store-redis 1.5.0** and accept
+that pair, **1.13.0/1.4.0** and legacy **1.9.0, 1.11.0, 1.12.0, 1.12.1 or 1.12.2 / store 1.3.0**,
 with identity, PQ keys, exact store schema,
 scope and absolute-expiry validation. Unknown versions remain rejected.
 The `.viperdevice` and `.vipersession` manual formats remain password-encrypted.
@@ -230,7 +250,7 @@ tokens. Excludes messages, media, webhooks, users and infrastructure credentials
 Registration is re-encrypted with the destination's own vault key. Existing data is
 never overwritten. Credentials revoked by WhatsApp may still require a new registration.
 
-Manual export scope: Redis, Zapo 1.13.0, store-redis 1.4.0, identical Redis
+Manual export scope: Redis, Zapo 1.14.0, store-redis 1.5.0, identical Redis
 prefix and compatible Redis DUMP format; up to 50,000 keys, 8 MiB internal content
 and a 16 MiB archive. SQLite uses the separate storage workflow described above;
 this manual format does not export QR companion sessions as primary devices.

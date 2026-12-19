@@ -151,6 +151,41 @@ Manager.
 Contact import is idempotent. When the network confirms a new canonical LID,
 the local alias cache is updated and the response returns the resolved value.
 
+## Contact errors in the panel and API
+
+The panel displays the public API explanation in Portuguese by default, or
+English according to `UNOAPI_API_LANGUAGE`. HTTP status and symbolic `error_code`
+remain unchanged. Integrations must use those fields rather than compare message
+text. No new permission or configuration is needed; authentication and session
+isolation are unchanged. Address-book import errors include:
+
+- `400`: identifies the invalid phone, name, LID or username field.
+- `404 zapo_contact_phone_not_found`: identity resolution failed before saving.
+  Check the country code, area code and number. The contact was not saved; this
+  **does not prove that the number does not use WhatsApp**.
+- `409 zapo_client_not_connected` or `zapo_session_owned_by_another_worker`:
+  check the session connection and owning worker rather than repeat the import.
+- `501 contact_book_not_configured`: address-book registration is not configured.
+- `503 zapo_contact_lookup_unavailable`: lookup is temporarily unavailable,
+  not a negative result about the recipient.
+
+Example HTTP 404 with English API configuration, without real data:
+
+```json
+{
+  "error": "Could not resolve this contact's WhatsApp identifier. Check the country code, area code and number. The contact was not saved; this does not prove that the number does not use WhatsApp.",
+  "error_code": "zapo_contact_phone_not_found"
+}
+```
+
+Listing, search and encryption recovery also explain known failures, including
+missing confirmation and the five-minute cooldown. Recovery failure or timeout
+does not prove cancellation or undo a completed change. Unknown internal errors
+remain generic, without showing stacks, private URLs or credentials. The panel
+does not automatically retry imports, resend messages or recover encryption.
+If saving is unconfirmed, refresh the address book before retrying. Better error
+text does not itself fix provider failures.
+
 ## PN/LID mappings and group participant names
 
 `GET /v15.0/{phone}/jidmap/{contact}` reads a phone/LID mapping.

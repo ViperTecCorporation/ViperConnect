@@ -4,6 +4,27 @@ description: Ambiente isolado de desenvolvimento mobile-primary no Docker Deskto
 
 <!--@include: ../../docs/mobile-primary-local-lab.md-->
 
+## Registro da integração e webhooks vazios
+
+Ao aplicar a integração em um Mobile Primary já importado, o `register` aceita
+o objeto vazio legado `{}` no campo **persistido** de webhooks como uma lista
+vazia. Isso corrige a falha genérica na validação do ViperChat sem trocar o
+backend, reimportar credenciais ou reconectar uma sessão quando apenas os
+webhooks mudaram. A regra vale com Redis e SQLite, independentemente do padrão
+para novas sessões. Destinos existentes omitidos no pedido são preservados.
+
+As gravações Lua de configuração em provisionamento, migração, estado de conexão,
+backup e remoção preservam `webhooks: []`. Isso não é um serializador genérico
+de arrays arbitrários. Objetos não vazios ou valores inválidos não são apagados
+nem transformados silenciosamente em uma lista vazia: o registro retorna
+`409 session_webhooks_invalid`. Uma lista de entrada inválida para o primário
+retorna `400 mobile_webhooks_invalid`; `error_code` permanece legível por máquina.
+O pedido HTTP continua exigindo uma lista de webhooks, não um objeto.
+
+Não há migração em massa nem mudança de permissões ou ENVs. É necessário atualizar
+web e workers na próxima release para aplicar todos os caminhos; salvar código
+ou documentação não atualiza a produção nem confirma a conexão de um cliente.
+
 ## Revisão da biblioteca de registro
 
 ### Preparação de um novo vínculo e histórico
@@ -122,8 +143,8 @@ WhatsApp aceite o pedido.
 
 ## Limites de backup e restauração de sessões vinculadas
 
-**Compatibilidade atual:** o fluxo manual Redis usa Zapo **1.13.0** com
-`@zapo-js/store-redis` **1.4.0**. Importadores aceitam o par 1.13.0/1.4.0 e
+**Compatibilidade atual:** o fluxo manual Redis usa Zapo **1.14.0** com
+`@zapo-js/store-redis` **1.5.0**. Importadores aceitam os pares 1.14.0/1.5.0, 1.13.0/1.4.0 e
 arquivos legados 1.9.0, 1.11.0, 1.12.0, 1.12.1 e 1.12.2 com store 1.3.0,
 preservando identidade, chaves PQ, escopo, TTL e integridade;
 não aceitam versões ou schemas desconhecidos apenas por terem extensão correta.

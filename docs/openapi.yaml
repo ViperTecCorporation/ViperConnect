@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ViperConnect API
-  version: 4.0.51
+  version: 4.0.53
   description: |
     API ViperConnect para sessões Zapo, com rotas de compatibilidade de payload.
     - Endpoints versionados aceitam prefixos como `v15`, `v22` ou `v25` (ex.: `v25/{phone}/messages`).
@@ -234,6 +234,39 @@ paths:
         '403': { description: Requer administrador autorizado }
         '409': { description: Uma migração de cópia/validação/backup por worker; session_storage_worker_migration_busy recusa a segunda antes de pausar sua sessão ou criar tarefa. Workers distintos podem migrar em paralelo. Sem fila/retry automático. Também inclui migração na mesma sessão, dono alterado, backend incompatível ou S3 não configurado. Chamada ativa ou operação VoIP em andamento gera session_storage_active_calls antes de desconectar; quando detectado após aceite consultar error na tarefa. }
         '503': { description: Volume persistente, worker ou Redis indisponível }
+  /{version}/{phone}/storage/deletions:
+    post:
+      tags: [Sessões]
+      operationId: deleteSessionStoragePermanently
+      summary: Excluir permanentemente o SQLite e o cadastro local da sessão
+      description: 'Administrador com token de login. Exige sessão Zapo/SQLite já desvinculada e offline, autoConnect=false, sem cliente nem tarefas/backup. Não faz logout remoto ou desconecta chamadas. Mobile Primary exige remoção própria primeiro. Confirma telefone, UUID/geração e perda do histórico. Worker dono valida identidade e caminhos; apaga somente banco/WAL/SHM e diretório vazio, sem links ou remoção recursiva. Remove cadastro/índice/atribuição ativa com evento/auditoria atômicos. Preserva backups e mídias S3, rollback legado e recibos. state=deleting bloqueia register/conexão/dados até terminar; interrupção exige retomada explícita com a mesma identidade, sem recriar banco vazio. 202 não confirma exclusão; consultar tarefa compartilhada, disponível por sete dias mesmo após remover cadastro. Sem retry automático ou ENV nova; exige web e worker atualizados.'
+      security: [{ManagerLoginToken: []}]
+      parameters:
+        - { name: version, in: path, required: true, schema: { type: string, default: v15.0 } }
+        - { $ref: '#/components/parameters/PhonePath' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [phone, storageId, generation, confirm, deleteHistory]
+              properties:
+                phone: { type: string, description: Deve coincidir exatamente com o telefone da rota }
+                storageId: { type: string, format: uuid, description: Identidade fornecida pelo GET storage }
+                generation: { type: integer, minimum: 1 }
+                confirm: { type: boolean, enum: [true] }
+                deleteHistory: { type: boolean, enum: [true] }
+            example: { phone: '9990100000200', storageId: '93b7b52a-64a9-4b56-b871-76adcdfac120', generation: 1, confirm: true, deleteHistory: true }
+      responses:
+        '202': { description: Tarefa recebida ou recibo da mesma exclusão já concluída; confirmar ready e result.deleted=true, content: { application/json: { schema: { $ref: '#/components/schemas/SessionStorageTask' } } } }
+        '400': { description: session_storage_delete_confirmation_required }
+        '401': { description: Login ausente ou inválido }
+        '403': { description: Administrador com token de login exigido; tokens de API recusados }
+        '404': { description: Cadastro ou tarefa/recibo não encontrado }
+        '409': { description: Sessão não desvinculada, Mobile Primary ativo, geração/dono alterado, reserva ocupada/perdida ou arquivos não validados. Nada autoriza reconectar automaticamente }
+        '503': { description: Worker/volume/resultado indisponível. Consulte a tarefa antes de repetir; uma solicitação aceita pode continuar }
   /{version}/{phone}/storage/tasks/{taskId}:
     get:
       tags: [Sessões]
@@ -4990,6 +5023,7 @@ paths:
       description: |
         - Em caso de falha de envio, a API responde 200 com corpo OK e o erro é enviado ao webhook de saída.
         - Para mensagens temporárias, informe `ttl` na raiz com o tempo de expiração em segundos.
+        - `automation` opcional transporta source/type/reference_id da aplicação autenticada para message_echoes[] do ViperChat. Não vai ao WhatsApp, não interpreta a automação e não altera IDs de correlação. Formato inválido retorna 400 antes de upload/enfileiramento.
         - A primeira URL ou domínio público válido gera prévia automaticamente; não é necessário definir uma flag no payload. Domínios sem protocolo são normalizados para `https://` antes do envio.
         - A terminação precisa constar no snapshot local da lista IANA; e-mails, extensões de arquivo bloqueadas, sufixos desconhecidos/reservados (ex. carlos.vv, cert.pfx, .local, .test) não ativam prévia nem recebem https. oi.com continua válido. Não consulta DNS para essa decisão nem comprova existência ou propriedade do site.
         - Pix copia e cola (cabeçalho BR Code 000201 seguido do identificador 0014br.gov.bcb.pix) preserva o texto integral e desativa a prévia de toda a mensagem, inclusive links separados. Independente de banco/provedor; não acrescenta https nem consulta URLs do código. Proteção de transporte, não validação de pagamento/beneficiário/CRC; códigos truncados também são preservados.
@@ -5014,6 +5048,14 @@ paths:
                   type: text
                   text:
                     body: 'Conheça o ViperConnect: github.com/ViperTecCorporation/ViperConnect'
+              automationText:
+                summary: Texto automático do ERP com metadados no eco ViperChat
+                value:
+                  messaging_product: whatsapp
+                  to: '14155550102'
+                  type: text
+                  text: { body: 'Lembrete sintético' }
+                  automation: { source: vipererp, type: payment_reminder, reference_id: 'synthetic-123456' }
               expiringText:
                 summary: Texto temporário
                 value:
@@ -6149,6 +6191,11 @@ paths:
         Sem `user_id`, a própria Zapo resolve o número para LID antes de salvar.
         A normalização brasileira de apresentação não é aplicada ao PN enviado
         ao provider.
+        Erros conhecidos retornam explicação pública em pt-BR por padrão (ou en
+        via UNOAPI_API_LANGUAGE) e error_code estável. A mensagem não inclui
+        detalhes internos. Falha ao resolver identidade não comprova ausência
+        de conta WhatsApp; indisponibilidade da consulta retorna 503.
+        Não há retry automático; resultado incerto exige conferir a agenda.
       parameters:
         - $ref: '#/components/parameters/PhonePath'
       requestBody:
@@ -6181,10 +6228,49 @@ paths:
                 $ref: '#/components/schemas/ContactImportResponse'
         '400':
           description: Número, nome, LID ou username inválido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactOperationError' }
+              example:
+                error: Informe o nome do contato, com 1 a 256 caracteres.
+                error_code: contact_full_name_must_have_1_to_256_characters
         '404':
-          description: Não foi possível resolver o LID ou o PN exato no store Zapo
+          description: Não foi possível resolver o LID ou o PN exato antes de salvar; não comprova que o número não usa WhatsApp
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactOperationError' }
+              example:
+                error: Não foi possível localizar o identificador WhatsApp deste contato. Confira o número com DDI e DDD. O contato não foi salvo; isso não confirma que o número não usa WhatsApp.
+                error_code: zapo_contact_phone_not_found
         '409':
           description: Sessão indisponível, desconectada ou pertencente a outro worker
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactOperationError' }
+              example:
+                error: A sessão está sob responsabilidade de outro worker. Atualize o estado e confira a configuração dos workers antes de tentar novamente.
+                error_code: zapo_session_owned_by_another_worker
+        '500':
+          description: Falha interna ou salvamento não confirmado; conferir a agenda antes de repetir
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactOperationError' }
+        '501':
+          description: Cadastro na agenda indisponível nesta instância
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactOperationError' }
+              example:
+                error: O cadastro na agenda não está disponível nesta instância. Verifique a configuração do serviço.
+                error_code: contact_book_not_configured
+        '503':
+          description: Consulta de identidade temporariamente indisponível; não é resultado negativo sobre o destinatário
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContactOperationError' }
+              example:
+                error: A consulta de contatos está temporariamente indisponível. Tente novamente mais tarde.
+                error_code: zapo_contact_lookup_unavailable
 
   /{phone}/blacklist/{webhook_id}:
     post:
@@ -6405,6 +6491,9 @@ paths:
         Webhooks recebidos são adicionados ou
         atualizados por ID antes da reconexão; destinos omitidos permanecem. Sem webhooks
         no corpo, preserva os existentes. HTTP 200 não confirma conexão online.
+        Objeto vazio legado em webhooks persistidos é tratado como lista vazia,
+        sem trocar backend ou credenciais. O corpo HTTP continua exigindo lista.
+        Formatos persistidos não vazios inválidos são rejeitados, sem apagar destinos.
         Após deregister SQLite confirmado, preserva o banco histórico e permite novo
         perfil QR/tipo de pareamento somente no estado interno desvinculado e offline.
         A aplicação não pode enviar sessionStorage, sessionStorageUnlinked,
@@ -6427,9 +6516,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/RegisterConfig'
         '400':
-          description: Erro ao aplicar configuração ou tentativa de enviar campos internos somente de leitura (session_storage_internal_fields)
+          description: Erro ao aplicar configuração, lista de webhooks inválida (webhooks_invalid ou mobile_webhooks_invalid) ou tentativa de enviar campos internos somente de leitura (session_storage_internal_fields). error_code preserva o identificador técnico.
         '409':
-          description: 'Conflito de configuração/armazenamento ou importação pendente de dispositivo principal; error_code preserva session_storage_configuration_changed, session_storage_operation_in_progress, session_storage_provision_unconfirmed ou mobile_auth_import_required conforme a causa. Não autoriza trocar backend nem sobrescrever auth.'
+          description: 'Conflito de configuração/armazenamento ou importação pendente de dispositivo principal; error_code preserva session_storage_configuration_changed, session_storage_operation_in_progress, session_storage_provision_unconfirmed, mobile_auth_import_required ou session_webhooks_invalid conforme a causa. Neste último caso, preserve os destinos e revise a configuração persistida. Não autoriza trocar backend nem sobrescrever auth.'
         '503':
           description: 'session_storage_provision_unconfirmed; o worker não confirmou recibo válido desta tentativa. A sessão permanece suspensa, sem fallback implícito para Redis.'
 
@@ -9064,6 +9153,9 @@ components:
         owner: { type: string, description: Identificador estável do worker responsável, example: lab-worker-1 }
         state: { type: string, example: active, description: Estado operacional do armazenamento; eventos reais do socket atualizam active/offline com token de posse e geração. Pedido em fila não confirma Online }
         generation: { type: integer, minimum: 0 }
+        storageId: { type: string, format: uuid, description: Identidade do banco para confirmação de operações; não é caminho }
+        unlinked: { type: boolean, description: Vínculo nativo removido pelo deregister }
+        deletion: { type: object, properties: { available: { type: boolean, description: Prévia de elegibilidade; todas as condições são revalidadas na tarefa antes da exclusão } } }
         fixture: { type: boolean, description: Sessão sintética; bloquear conexão, envio e mídia reais }
         autoConnect: { type: boolean, description: Intenção atual de conexão automática, não confirmação de saúde }
         connectionStatus: { type: string, description: Estado canônico da conexão separado do armazenamento, example: offline }
@@ -9161,8 +9253,8 @@ components:
       properties:
         id: { type: string, format: uuid }
         phone: { type: string }
-        kind: { type: string, enum: [migration, backup, restore, source-cleanup] }
-        operation: { type: string, enum: [migration, backup, restore, source-cleanup], description: Nome da operação devolvido pelo worker; kind é o alias do gateway quando presente }
+        kind: { type: string, enum: [migration, backup, restore, source-cleanup, delete] }
+        operation: { type: string, enum: [migration, backup, restore, source-cleanup, delete], description: Nome da operação devolvido pelo worker; kind é o alias do gateway quando presente }
         status: { type: string, enum: [queued, running, succeeded, ready, failed, interrupted], description: succeeded no gateway ou ready no worker indicam conclusão da operação de armazenamento; não confirmam conexão WhatsApp. running não indica sucesso }
         phase: { type: string }
         progress: { type: object, properties: { phase: { type: string } }, additionalProperties: true }
@@ -9173,6 +9265,11 @@ components:
           description: Resultado específico da operação; backup, restore e limpeza também podem devolver outros campos. Migração pode informar intenção de conexão e resultado da publicação, sem comprovar estado Online.
           properties:
             sourcePreserved: { type: boolean, description: false somente após limpeza da origem confirmada; pode ser true com migração ready e limpeza em segundo plano }
+            deleted: { type: boolean, description: true somente depois de excluir banco local e confirmar remoção do cadastro }
+            historyDeleted: { type: boolean }
+            backupsPreserved: { type: boolean }
+            mediaPreserved: { type: boolean }
+            remoteLogout: { type: boolean, enum: [false] }
             protection: { type: string, enum: [none, aes-256-gcm], description: Proteção do arquivo quando o resultado é um manifesto de backup; novos arquivos usam none }
             backupId: { type: string, format: uuid }
             sourceCleanup:
@@ -10636,6 +10733,39 @@ components:
               items: { type: object }
 
     # Requests de mensagens por tipo
+    MessageAutomation:
+      type: object
+      additionalProperties: false
+      required: [source, type, reference_id]
+      description: >-
+        Metadados opacos da aplicação autenticada. A UnoAPI apenas transporta;
+        não autoriza ações, não deduplica por reference_id e não interpreta cobrança.
+        Persistidos por sessão/ID UnoAPI e aliases do provider no storage existente,
+        com retenção DATA_TTL (30 dias se inválida/não positiva), sem prolongar
+        registros existentes em retries. Removidos antes do provider WhatsApp.
+        Entregues somente em message_echoes[] para destinos ViperChat/Chatwoot.
+        Ausente mantém o comportamento atual; null, campos extras, tipos incorretos,
+        controles e espaços nas extremidades retornam 400 automation_invalid.
+      properties:
+        source:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'
+          example: vipererp
+        type:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'
+          example: payment_reminder
+        reference_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 'Referência opaca, sem controles ou espaços nas extremidades. Preservada como string, inclusive zeros à esquerda. Não é ID WhatsApp nem chave de idempotência.'
+          example: 'synthetic-123456'
+
     MessageCommon:
       type: object
       required: [messaging_product, to, type]
@@ -10648,6 +10778,8 @@ components:
           description: 'Número destino (ou status@broadcast)'
         type:
           type: string
+        automation:
+          $ref: '#/components/schemas/MessageAutomation'
         context:
           type: object
           description: Metadados opcionais. forwarded marca o conteúdo fornecido como encaminhado; message_id/id continuam sendo referência de resposta citada, nunca origem do encaminhamento. Não é preciso ID de origem para encaminhar.
@@ -11880,6 +12012,17 @@ components:
           type: integer
           description: Quantidade total de contatos armazenados no cache da sessão
 
+    ContactOperationError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Explicação pública localizada; não usar como identificador de erro.
+        error_code:
+          type: string
+          description: Código simbólico preservado quando disponível, independente do idioma. Falhas desconhecidas continuam com mensagem genérica.
+
     ContactImportRequest:
       type: object
       required: [phone_number, full_name]
@@ -12216,6 +12359,21 @@ components:
       example: 'A5E5870B16922B5CA6CA6B6A71721286'
       description: ID original opaco do transporte Zapo, opcional e somente para correlação. Não substitui o ID público UnoAPI, IDs de mídia ou referências operacionais. Omitido quando indisponível e em webhooks marcados Typebot, inclusive referências e status; não prefixar com wamid.
 
+    WebhookMessageEcho:
+      allOf:
+        - $ref: '#/components/schemas/WebhookMessageIdentity'
+        - type: object
+          properties:
+            automation: { $ref: '#/components/schemas/MessageAutomation' }
+      example:
+        id: synthetic-uno-id
+        provider_message_id: SYNTHETIC_PROVIDER_ID
+        from: '14155550101'
+        to: '14155550102'
+        type: text
+        text: { body: 'Lembrete sintético' }
+        automation: { source: vipererp, type: payment_reminder, reference_id: 'synthetic-123456' }
+
     WebhookMessageIdentity:
       type: object
       properties:
@@ -12317,8 +12475,8 @@ components:
                           items: { type: object }
                         message_echoes:
                           type: array
-                          description: Echo para destinatários Chatwoot/ViperChat; preserva os IDs públicos e inclui identidade original opcional, assim como messages.
-                          items: { $ref: '#/components/schemas/WebhookMessageIdentity' }
+                          description: Echo para destinatários Chatwoot/ViperChat; preserva IDs públicos, aliases de correlação e automation opcional. Webhooks nativos de provedores externos não transportam essa extensão; caixas parceiras devem mesclar metadados pelo provider_message_id original, sem fabricar wamid nem substituir IDs.
+                          items: { $ref: '#/components/schemas/WebhookMessageEcho' }
                         messages:
                           type: array
                           items:

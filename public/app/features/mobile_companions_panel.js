@@ -1,5 +1,5 @@
-import { escapeHtml } from '../core/html.js?v=4.0.51-ac3f82c0';
-import { createQrReader } from './qr_reader.js?v=4.0.51-ac3f82c0';
+import { escapeHtml } from '../core/html.js?v=4.0.53-975f2991';
+import { createQrReader } from './qr_reader.js?v=4.0.53-975f2991';
 export function formatCompanionCode(value) {
     const code = value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     return code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;

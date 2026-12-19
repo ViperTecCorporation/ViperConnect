@@ -4,7 +4,7 @@ export interface SessionStorageDescriptor {
   storageId: string
   owner: string
   generation: number
-  state: 'active' | 'migrating' | 'restoring' | 'offline'
+  state: 'active' | 'migrating' | 'restoring' | 'deleting' | 'offline'
   fixture?: boolean
 }
 
@@ -20,7 +20,7 @@ export function validateStorageDescriptor(value: unknown): asserts value is Sess
   const d = value as SessionStorageDescriptor
   if (!d || !['redis', 'sqlite'].includes(d.backend) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(d.storageId)
     || typeof d.owner !== 'string' || !/^[A-Za-z0-9_.-]{1,120}$/.test(d.owner) || !Number.isSafeInteger(d.generation) || d.generation < 1
-    || !['active', 'migrating', 'restoring', 'offline'].includes(d.state) || d.fixture !== undefined && typeof d.fixture !== 'boolean') {
+    || !['active', 'migrating', 'restoring', 'deleting', 'offline'].includes(d.state) || d.fixture !== undefined && typeof d.fixture !== 'boolean') {
     throw new SessionStorageError(400, 'session_storage_descriptor_invalid')
   }
 }
@@ -32,7 +32,7 @@ export interface SessionStorageRedis {
 
 export interface StorageProgress { phase: string; processed?: number; total?: number }
 export interface StorageTask {
-  id: string; phone: string; operation: 'migration' | 'backup' | 'restore' | 'source-cleanup'
+  id: string; phone: string; operation: 'migration' | 'backup' | 'restore' | 'source-cleanup' | 'delete'
   status: 'running' | 'ready' | 'failed' | 'interrupted'
   createdAt: number; updatedAt: number; progress: StorageProgress
   error?: string; result?: unknown

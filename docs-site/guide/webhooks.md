@@ -1,5 +1,51 @@
 # Webhooks
 
+## Metadados de automação no eco
+
+Envios que incluem o objeto opcional `automation` autenticado na
+[API de mensagens](./messages#metadados-de-automação-do-erp) entregam-no dentro
+de `message_echoes[]` no destino ViperChat/Chatwoot já configurado. O mesmo
+contrato vale para texto, mídias/PDF e interativos/Pix, mesmo quando o adaptador
+existente representa Pix simples como texto. Exemplo sintético:
+
+```json
+{
+  "field": "smb_message_echoes",
+  "value": {
+    "messaging_product": "whatsapp",
+    "message_echoes": [{
+      "id": "synthetic-uno-id",
+      "provider_message_id": "SYNTHETIC_PROVIDER_ID",
+      "from": "14155550101",
+      "to": "14155550102",
+      "type": "text",
+      "text": { "body": "Lembrete sintético" },
+      "automation": {
+        "source": "vipererp",
+        "type": "payment_reminder",
+        "reference_id": "synthetic-123456"
+      }
+    }]
+  }
+}
+```
+
+`id` continua sendo o ID público UnoAPI. `provider_message_id`, quando conhecido,
+continua opaco e inalterado, assim como os aliases de citação/reação. Em caixas
+parceiras com provedor oficial externo + ViperConnect, o ViperChat deve correlacionar o transporte real
+pelos identificadores existentes e mesclar a marcação mesmo se o evento externo
+chegar antes. **O webhook nativo do provedor externo não recebe nem devolve esse campo.**
+Não fabricar prefixo `wamid.`, substituir IDs, deduplicar por referência ERP ou
+inferir que a ausência de `automation` significa mensagem manual. A implementação
+dessa interpretação/mesclagem no ViperChat é responsabilidade do consumidor.
+
+O envelope mantém o bloco durante retries/atrasos e retomada do eco. Replays sem
+bloco inline consultam a associação persistida por ID/alias, dentro da retenção
+da sessão. Falha dessa leitura mantém erro/retry, sem confirmar um eco que perdeu
+metadados. Não existe garantia distribuída de exactly-once, nem criação de um
+segundo evento somente para a marcação. Outros webhooks, mensagens recebidas e
+recibos não ganham o campo. Nenhum conteúdo `automation` é enviado ao WhatsApp.
+
 ## Confirmação de envio e cache auxiliar de mídia (Zapo)
 
 Depois de um envio aceito pela Zapo, o worker registra e enfileira o recibo

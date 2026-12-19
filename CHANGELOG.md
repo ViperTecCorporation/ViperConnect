@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and follows SemVer when applicable.
 
+## [Unreleased]
+
+## [4.0.53] - 2026-12-19
+
+- Accept validated optional `automation` metadata on authenticated message sends. Preserve it through queued sends, retries, video preparation and delivery completion/recovery; bind immutable metadata to session-scoped Uno/provider IDs in Redis or SQLite, including session migration/backup scope. Strip it before the WhatsApp provider and include it only in ViperChat `message_echoes[]`, preserving partner correlation IDs. No new setting, credential, environment variable, service or deployment.
+- Upgrade Zapo to 1.14.0 and official Redis/SQLite stores to 1.5.0. Preserve the new account-type field through storage and native migration; validate the additive SQLite schema migration and audited legacy backup pairs. Keep SDK Web version precedence, recovery and security defaults unchanged.
+- Review and validate both CJS/ESM transport-generation and inbound-liveness patches against pristine 1.14.0. Keep custom VoIP plugin 1.0.0-viper.7 and integrated VoIP 0.1.76 (`f7b12960dc3dd4b745caf0fe81296aebdfa13679`) unchanged. New upstream coex enrollment, scheduled messages and newsletter media APIs are not exposed by this release.
+- Validate synthetic ten-session SDK/adapter messaging, Redis/SQLite automation persistence, HTTP-to-echo correlation, backup compatibility and the complete regression suite. Publication does not deploy production or establish real-account interoperability.
+
+## [4.0.52] - 2026-12-15
+
+- Fix registration of existing Mobile Primary sessions whose legacy empty webhook list was serialized as an object. Preserve `webhooks: []` in configuration Lua writers across provisioning, migration, connection state, backup and removal without weakening ownership/CAS guards.
+- Preserve recipient input, editor nodes, focus, full text selection and per-conversation drafts during live message updates and mobile back navigation. Clear private editor state on session changes and permission revocation.
+- Add administrator-only permanent deletion of an offline, unlinked SQLite session through explicit phone/storage identity/generation confirmation, durable progress and ownership fences. Active sessions, Primary devices, backups and concurrent storage tasks remain protected; S3 backups/media are not removed.
+- Explain contact and webhook errors with stable machine-readable codes instead of generic failures. Update PT/EN documentation, OpenAPI and Postman, including synthetic registration and real cjson regression evidence.
+- Keep Zapo 1.13.0, stores 1.4.0 and immutable integrated VoIP 0.1.76 (`f7b12960dc3dd4b745caf0fe81296aebdfa13679`) unchanged. Carrier SIP/PSTN routing is a future plan, not an implemented capability. Publishing does not update production or operate customer sessions.
+
 ## [4.0.51] - 2026-12-13
 
 - Integrate the reversible production hostpatch: retain initial transport retries without returning an offline client as ready, bound SQLite maintenance candidates with keyset progress, and share bounded RPC read admission across storage/group picture paths.

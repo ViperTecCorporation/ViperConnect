@@ -1,6 +1,18 @@
 import { UNOAPI_API_LANGUAGE } from '../defaults'
+import { contactErrorMessages } from './contacts/contact_error_messages'
 
 const catalog: Record<string, [string, string]> = {
+  ...contactErrorMessages,
+  session_webhooks_invalid: ['Os webhooks salvos estão em formato inválido. Preserve os destinos existentes e solicite a revisão da configuração.', 'Stored webhooks have an invalid format. Preserve existing destinations and request a configuration review.'],
+  webhooks_invalid: ['Informe os webhooks como uma lista válida.', 'Provide webhooks as a valid list.'],
+  mobile_webhooks_invalid: ['Informe uma lista de webhooks com ID e URL válidos para o dispositivo principal.', 'Provide a list of webhooks with a valid ID and URL for the primary device.'],
+  session_storage_delete_confirmation_required: ['Digite o número exato e confirme a exclusão permanente do histórico e do banco selecionado.', 'Type the exact phone number and confirm permanent deletion of the selected database and history.'],
+  session_storage_delete_sqlite_required: ['A exclusão permanente exige uma sessão Zapo com armazenamento SQLite.', 'Permanent deletion requires a Zapo session using SQLite storage.'],
+  session_storage_delete_primary_forbidden: ['Remova primeiro o dispositivo principal pelo fluxo próprio. Esta ação não apaga registros de dispositivos ativos.', 'Remove the primary device through its dedicated flow first. This action does not delete active device registrations.'],
+  session_storage_delete_requires_unlinked: ['Desconecte a sessão pelo fluxo normal e aguarde ficar offline, sem reconexão automática nem tarefas, antes de excluir.', 'Disconnect the session through the normal flow and wait until it is offline, without automatic reconnection or tasks, before deleting.'],
+  session_storage_delete_files_invalid: ['Os arquivos ou a identidade do SQLite não puderam ser validados. Nada foi excluído nesta etapa; confira o volume e os arquivos no worker.', 'The SQLite files or identity could not be validated. Nothing was deleted at this step; inspect the worker volume and files.'],
+  session_storage_delete_conflict: ['A configuração, a reserva ou uma tarefa mudou. A exclusão não foi confirmada; consulte o estado antes de retomar.', 'Configuration, ownership or a task changed. Deletion was not confirmed; check its state before resuming.'],
+  session_storage_delete_unavailable: ['Atualize o serviço web e o worker para habilitar a exclusão permanente de SQLite.', 'Update the web service and worker to enable permanent SQLite deletion.'],
   contact_directory_unavailable: ['Não foi possível consultar os contatos no worker. Atualize a lista após verificar a conexão.', 'Contacts could not be queried on the worker. Refresh the list after checking the connection.'],
   media_lookup_unavailable: ['Não foi possível consultar a mídia no worker. Tente novamente após verificar a conexão.', 'Media could not be queried on the worker. Retry after checking the connection.'],
   session_storage_registration_required: ['Cadastre a sessão pelo register antes de conectar ou solicitar pareamento. O worker precisa confirmar o armazenamento.', 'Register the session before connecting or requesting pairing. The worker must confirm its storage backend.'],

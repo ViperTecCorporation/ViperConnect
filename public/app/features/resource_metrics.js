@@ -1,10 +1,10 @@
-import { escapeHtml as e } from '../core/html.js?v=4.0.51-ac3f82c0';
-import { renderModal } from '../components/modal.js?v=4.0.51-ac3f82c0';
-import { t } from '../core/i18n.js?v=4.0.51-ac3f82c0';
-import { resourceBytes as bytes, resourcePercent as percent, resourceTime as time, renderResourceChart } from './resource_charts.js?v=4.0.51-ac3f82c0';
-import { ResourceControlPanel } from './resource_control.js?v=4.0.51-ac3f82c0';
-import { ResourceLogsPanel } from './resource_logs.js?v=4.0.51-ac3f82c0';
-import { renderResourceWorkload } from './resource_workload.js?v=4.0.51-ac3f82c0';
+import { escapeHtml as e } from '../core/html.js?v=4.0.53-975f2991';
+import { renderModal } from '../components/modal.js?v=4.0.53-975f2991';
+import { t } from '../core/i18n.js?v=4.0.53-975f2991';
+import { resourceBytes as bytes, resourcePercent as percent, resourceTime as time, renderResourceChart } from './resource_charts.js?v=4.0.53-975f2991';
+import { ResourceControlPanel } from './resource_control.js?v=4.0.53-975f2991';
+import { ResourceLogsPanel } from './resource_logs.js?v=4.0.53-975f2991';
+import { renderResourceWorkload } from './resource_workload.js?v=4.0.53-975f2991';
 const periods = [['1d', '1 dia'], ['7d', '7 dias'], ['30d', '30 dias'], ['90d', '90 dias'], ['max', 'Máx.']];
 export class ResourceMetricsPanel {
     constructor(api, render) {

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { SESSION_CONFIG_JSON_LUA } from '../session_config_json'
 import Redis from 'ioredis'
 import { WaAuthRedisStore } from '@zapo-js/store-redis'
 import { MobileDeviceError } from '../mobile_device_service'
@@ -85,7 +86,7 @@ export async function createSessionTransfer() {
       const raw = await redis.get(service.configKey(phone)), latest = raw && JSON.parse(raw)
       assertRedisManualBackup(latest, 'session_backup_sqlite_requires_session_storage_endpoint')
       if (!latest || latest.autoConnect !== false || latest.provider !== 'zapo' || latest.mobilePrimaryDraftId || latest.sessionTransferBackupId !== objectKey) fail('session_backup_state_changed')
-      if (Number(await redis.eval("if redis.call('GET',KEYS[1]) ~= ARGV[1] or redis.call('GET',KEYS[2]) ~= ARGV[2] then return 0 end; local cfg=cjson.decode(ARGV[2]); cfg.sessionTransferBackupId=nil; redis.call('SET',KEYS[2],cjson.encode(cfg)); redis.call('SET',KEYS[3],ARGV[3]); return 1", 3, lease, service.configKey(phone), checkpoint(phone), token, raw!, snapshot.createdAt)) !== 1) fail('session_backup_state_changed')
+      if (Number(await redis.eval(`${SESSION_CONFIG_JSON_LUA} if redis.call('GET',KEYS[1]) ~= ARGV[1] or redis.call('GET',KEYS[2]) ~= ARGV[2] then return 0 end; local cfg=cjson.decode(ARGV[2]); cfg.sessionTransferBackupId=nil; redis.call('SET',KEYS[2],encode_session_config(cfg)); redis.call('SET',KEYS[3],ARGV[3]); return 1`, 3, lease, service.configKey(phone), checkpoint(phone), token, raw!, snapshot.createdAt)) !== 1) fail('session_backup_state_changed')
       return { objectKey, fileName: `sessao-${phone}-${Date.now()}.vipersession` }
     })
     complete = true
@@ -196,12 +197,13 @@ export async function createSessionTransfer() {
         if (current.autoConnect !== false || !await redis.get(checkpoint(phone))) fail('mobile_transfer_backup_suspension_required')
         // Fence reactivation at the destructive boundary, not merely when opening the modal.
         const marked = await redis.eval(`
+          ${SESSION_CONFIG_JSON_LUA}
           if redis.call('GET',KEYS[1]) ~= ARGV[1] or redis.call('EXISTS',KEYS[3]) ~= 1 then return 0 end
           local raw=redis.call('GET',KEYS[2]); if not raw then return 0 end
           local cfg=cjson.decode(raw)
           if cfg.autoConnect ~= false or cfg.provider ~= 'zapo' or cfg.mobilePrimaryDraftId then return 0 end
           cfg.sessionTransferDeleting=true
-          redis.call('SET',KEYS[2],cjson.encode(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[2]); return 1`, 3, _lease, service.configKey(phone), checkpoint(phone), _token, phone)
+          redis.call('SET',KEYS[2],encode_session_config(cfg)); redis.call('PUBLISH','unoapi-config:update',ARGV[2]); return 1`, 3, _lease, service.configKey(phone), checkpoint(phone), _token, phone)
         if (Number(marked) !== 1) fail('mobile_transfer_backup_suspension_required')
         await renew()
         const store = createZapoStore({ useRedis: true, baseStore: current.baseStore, redisUrl: process.env.REDIS_URL, redisKeyPrefix: prefix })

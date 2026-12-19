@@ -39,6 +39,20 @@ let incoming: Incoming
 let outgoing: Outgoing
 
 describe('messages routes', () => {
+  test.each(['text', 'audio', 'image', 'video', 'document', 'interactive'])('preserves validated automation on queued %s', async type => {
+    const automation = { source: 'vipererp', type: 'payment_reminder', reference_id: 'synthetic-123456' }
+    const content = type === 'text' ? { body: 'Synthetic only' } : { link: 'https://example.test/synthetic', filename: 'synthetic.pdf' }
+    const payload = { to: '14155550102', type, [type]: content, automation }
+    const spy = jest.spyOn(incoming, 'send').mockResolvedValue({ ok: { messages: [{ id: 'synthetic' }] } })
+    const result = await request(app.server).post(`/v15.0/${phone}/messages`).send(payload)
+    expect(result.status).toBe(200)
+    expect(spy).toHaveBeenCalledWith(phone, expect.objectContaining(payload), expect.anything())
+  })
+  test.each([null, [], {}, { source: 'vipererp', type: 'payment_reminder', reference_id: 123 },
+    { source: 'vipererp', type: 'payment_reminder', reference_id: 'synthetic', extra: true }])('rejects invalid automation before media or queue side effects %j', async automation => {
+    const result = await request(app.server).post(`/v15.0/${phone}/messages`).send({ to: '14155550102', type: 'text', text: { body: 'Synthetic' }, automation })
+    expect(result.status).toBe(400); expect(incoming.send).not.toHaveBeenCalled()
+  })
   test('accepts forwarded content without any source message ID', async () => {
     const spy = jest.spyOn(incoming, 'send').mockResolvedValue({ ok: { messages: [{ id: 'forwarded' }] } })
     const payload = { to: '5511999999999', type: 'text', text: { body: 'Encaminhada' }, context: { forwarded: true } }

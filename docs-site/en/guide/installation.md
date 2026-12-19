@@ -50,7 +50,7 @@ proxy and use strong, unique tokens for every installation.
 
 ## Web version follows the SDK
 
-The current default is the installed Zapo SDK's `WA_VERSION`: **1.13.0** advertises
+The current default is the installed Zapo SDK's `WA_VERSION`: **1.14.0** advertises
 `2.3000.1055156383`. Future dependency upgrades follow the SDK default without
 another revision pinned in ViperConnect. Web 405 recovery stays enabled; Mobile
 Primary retains `deviceInfo.appVersion`.
@@ -71,7 +71,7 @@ recovery enabled, a manual version is initial, not an absolute pin. See
 
 ## Version 4.0.50 — unified image
 
-The release checkout integrates **Zapo 1.13.0**, Redis/SQLite stores **1.4.0**,
+The release checkout integrates **Zapo 1.14.0**, Redis/SQLite stores **1.5.0**,
 custom plugin **1.0.0-viper.7** and **VoIP 0.1.76** pinned to
 `f7b12960dc3dd4b745caf0fe81296aebdfa13679`. Application/documentation images use
 tag `4.0.50`; availability requires successful workflows and manifest checks.

@@ -6,6 +6,13 @@ import { SendError } from '../../src/services/send_error'
 import { normalizeProviderSendError, shouldReturnProviderSendFailure } from '../../src/services/providers/send_failure'
 
 describe('public error language', () => {
+  it.each(['session_webhooks_invalid', 'webhooks_invalid', 'mobile_webhooks_invalid'])('explains %s without losing its machine-readable code', code => {
+    const body = localizeApiError({ status: 'error', message: code })
+    expect(body.error_code).toBe(code)
+    expect(body.message).not.toBe(code)
+    expect(body.message).not.toContain('Não foi possível concluir a solicitação')
+    expect(apiMessage(code, 'en')).not.toBe(code)
+  })
   it('explains invalid SIP mode input in both supported languages', () => {
     expect(apiMessage('invalid_sip_endpoint_mode', 'pt-BR')).toBe('Informe somente o campo sipEndpointMode com o valor extension ou trunk.')
     expect(apiMessage('invalid_sip_endpoint_mode', 'en')).toBe('Provide only sipEndpointMode with the value extension or trunk.')

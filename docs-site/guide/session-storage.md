@@ -8,13 +8,73 @@ Esta implementação está em validação no desenvolvimento. Publicar código o
 documentação não migra as sessões de produção. Não há failover automático de
 um arquivo SQLite local para outro servidor.
 
+## Exclusão permanente de uma sessão SQLite
+
+**Desconectar** remove o vínculo e preserva banco, histórico e cadastro.
+Para apagar esses dados locais, o administrador com login usa **Armazenamento
+da sessão → Excluir SQLite permanentemente**. A ação exige digitar o número
+exato e confirmar separadamente a perda do histórico. Baixe e valide um backup
+antes de desconectar caso queira uma cópia recuperável.
+
+Somente sessão Zapo/SQLite já desvinculada, offline, com reconexão automática
+desativada e sem cliente ativo pode ser excluída. Migração, restauração,
+backup manual/automático ou outra tarefa bloqueiam a exclusão. Um Mobile Primary
+deve ser removido pelo fluxo próprio primeiro. A ação não desconecta chamadas
+para forçar sua execução e não envia logout remoto nem apaga a conta WhatsApp.
+
+`POST /v15.0/{phone}/storage/deletions` usa token **de login do administrador**
+no header `Authorization: Bearer ...`; token global ou API pessoal não basta.
+O estado administrativo `GET /v15.0/{phone}/storage` fornece `storageId`,
+`generation`, `unlinked` e `deletion.available`. Não informe caminhos.
+
+```json
+{
+  "phone": "9990100000200",
+  "storageId": "93b7b52a-64a9-4b56-b871-76adcdfac120",
+  "generation": 1,
+  "confirm": true,
+  "deleteHistory": true
+}
+```
+
+HTTP 202 devolve uma tarefa `operation=delete`, não uma exclusão confirmada.
+Consulte `/v15.0/{phone}/storage/tasks/{id}` até `status=ready` e
+`result.deleted=true`. O worker dono valida número, UUID/geração, identidade
+interna do arquivo, caminhos, reservas e ausência de operações antes de apagar.
+Não segue links nem remove pastas recursivamente; arquivos inesperados exigem
+conferência manual. Remove somente `session.sqlite`, WAL/SHM e a pasta UUID
+vazia, depois o cadastro/índice/atribuição ativa com evento e auditoria atômicos.
+O restante das sessões, rollback legado, backups e mídias no S3 não é varrido
+nem excluído. Recibos/auditoria de controle são mantidos; não é apagamento global
+de dados em todos os sistemas. A recuperação exige backup válido e fluxo de restore.
+
+Uma marca durável `state=deleting` bloqueia conexão, register, consultas/escritas
+e outros trabalhos durante o processo. Interrupção não reabre a sessão nem cria
+banco vazio. **Retomar exclusão permanente** permite repetir deliberadamente a
+mesma identidade/geração depois de consultar a tarefa, inclusive se o arquivo já
+foi removido. Não há retry automático. Resultado HTTP/RPC incerto exige consultar
+a tarefa antes de repetir; uma aceitação não comprova conclusão. A consulta da
+tarefa continua disponível após remover o cadastro, por até sete dias.
+
+Erros: 400 confirmação/identidade inválida; 401/403 login/permissão; 404 cadastro
+ou tarefa ausente; 409 sessão não desvinculada, geração/worker alterados, reserva
+ocupada/perdida ou arquivos não validados; 503 worker/volume/resultado indisponível.
+Exige código atualizado tanto no web quanto no worker; não há ENV para habilitar.
+Conclua ou investigue tarefas `deleting` antes de voltar para uma imagem antiga
+que não reconheça esse estado. Não remova a marca manualmente para reconectar.
+Testes sintéticos não autorizam nem executam exclusão de sessões de produção.
+
 ## Zapo 1.13 e chaves pós-quânticas
 
-O checkout atualizado usa Zapo **1.13.0**, store-redis **1.4.0** e store-sqlite
-**1.4.0**, com a mesma conexão Node SQLite/writer da Uno e sem aumentar caches.
+O checkout atualizado usa Zapo **1.14.0**, store-redis **1.5.0** e store-sqlite
+**1.5.0**, com a mesma conexão Node SQLite/writer da Uno e sem aumentar caches.
 O SDK aplica migrations aditivas `0021` (prekeys Kyber, contador e flag) e
 `0022` (chave estática PQ de auth). Não remove dados clássicos nem gera novo
 pareamento só por atualizar o pacote. Migrações são executadas pelo worker dono.
+
+A migração aditiva `0023` acrescenta `advAccountType` de auth, preservado também
+no Redis e na conversão nativa para SQLite. O teste de upgrade parte do schema
+anterior, verifica a identidade existente e repete a migração sem alterações.
 
 A conversão Redis → SQLite inclui chaves Kyber de uso único e last-resort,
 contador/flag, sessões clássicas e `lid_pq`, e `serverStaticPqKey`. Usa apenas
@@ -25,7 +85,7 @@ A limpeza continua exigindo fingerprints, lease/geração e backup verificado;
 a estimativa Redis inclui as famílias novas sem ler seu conteúdo.
 
 Backups SQLite preservam os bytes novos no arquivo. Os formatos Redis manuais
-aceitam **1.13.0/1.4.0** e os pares legados auditados (Zapo 1.9.0, 1.11.0,
+aceitam **1.14.0/1.5.0**, **1.13.0/1.4.0** e os pares legados auditados (Zapo 1.9.0, 1.11.0,
 1.12.0, 1.12.1 ou 1.12.2 com store 1.3.0); outras combinações são recusadas.
 Arquivos novos não são anunciados como importáveis por imagens antigas.
 Após estabelecer sessões PQ, não há garantia de rollback por simples downgrade:

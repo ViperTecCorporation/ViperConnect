@@ -4,6 +4,7 @@ import { icon } from '../components/icons.js'
 import { composerPayload, mergeConversationMessages, type ConversationMessage, type ConversationSummary, type MessagePage } from '../domain/session_messages.js'
 import { conversationAvatar, conversationCard, messageBubble } from './session_messages_render.js'
 import type { ContactDirectoryItem } from '../domain/types.js'
+import { captureMessageFocus, patchMessagePanel, restoreMessageFocus, type MessageFocus } from './session_messages_dom.js'
 
 type ChatSocket = { on(event: string, listener: (...args: any[]) => void): void; emit(event: string, ...args: any[]): void; disconnect(): void }
 type Pending = { id: string; to: string; text: string; file?: File; reply?: string; state: 'sending' | 'queued' | 'failed'; error?: string }
@@ -22,6 +23,10 @@ export class SessionMessagesPanel {
   private search = ''
   private kind = 'all'
   private draft = ''
+  private recipient = ''
+  private composing = false
+  private deferredRender?: () => void
+  private renderFocus?: MessageFocus
   private reply?: ConversationMessage
   private file?: File
   private preview = ''
@@ -52,6 +57,7 @@ export class SessionMessagesPanel {
     root.addEventListener('input', event => {
       const target = event.target as HTMLInputElement
       if (target.dataset.chatInput === 'draft') this.draft = target.value
+      if (target.dataset.chatInput === 'recipient') this.recipient = target.value
       if (target.dataset.chatInput === 'contact-search') {
         this.contactSearch = target.value
         clearTimeout(this.contactTimer)
@@ -62,6 +68,16 @@ export class SessionMessagesPanel {
         clearTimeout(this.searchTimer)
         this.searchTimer = setTimeout(() => { if (!this.search.trim() || this.search.trim().length >= 3) void this.list(true).catch(error => this.fail(error)) }, 350)
       }
+    })
+    root.addEventListener('compositionstart', event => {
+      if (this.node?.contains(event.target as Node)) this.composing = true
+    })
+    root.addEventListener('compositionend', event => {
+      if (!this.composing || !this.node?.contains(event.target as Node)) return
+      this.composing = false
+      const render = this.deferredRender; this.deferredRender = undefined
+      const revision = this.revision
+      if (render) queueMicrotask(() => { if (revision === this.revision && this.phone) render() })
     })
     root.addEventListener('change', event => {
       const input = event.target as HTMLInputElement
@@ -77,11 +93,17 @@ export class SessionMessagesPanel {
   }
 
   html() { return '<section class="session-messages" data-message-panel></section>' }
+  prepareRender(retry: () => void) {
+    if (this.composing) { this.deferredRender = retry; return false }
+    this.renderFocus = captureMessageFocus(this.node)
+    return true
+  }
   mount() {
     const placeholder = this.root.querySelector<HTMLElement>('[data-message-panel]')
     if (!placeholder || !this.phone) return
     if (this.node && placeholder !== this.node) placeholder.replaceWith(this.node)
     else { this.node = placeholder; this.paint() }
+    restoreMessageFocus(this.renderFocus); this.renderFocus = undefined
   }
   close() {
     if (!this.phone) return
@@ -91,6 +113,8 @@ export class SessionMessagesPanel {
     this.drafts.clear(); this.messages = []; this.conversations = []; this.pending = []; this.node = undefined
     this.pictures?.forEach(url => URL.revokeObjectURL(url)); this.pictures?.clear(); this.pictureAttempts?.clear()
     this.changed.clear(); this.changedConversations.clear(); this.contactResults = []; this.contactSearch = ''; this.reloadList = false; this.live = false
+    this.draft = ''; this.recipient = ''; this.newConversation = false; this.reply = undefined
+    this.composing = false; this.deferredRender = undefined; this.renderFocus = undefined
   }
   async open(phone: string, fixture = false) {
     this.close(); this.phone = phone; this.selected = ''; this.search = ''; this.kind = 'all'; this.draft = ''; this.error = ''; this.cursor = null; this.historyCursor = null; this.reply = undefined
@@ -232,19 +256,26 @@ export class SessionMessagesPanel {
     target?.animate([{ outline: '2px solid #53bdeb' }, { outline: '2px solid transparent' }], { duration: 1800 })
   }
   private select(id: string) {
-    this.drafts.set(this.selected, this.draft)
+    if (this.selected) this.drafts.set(this.selected, this.draft)
     this.selected = id; this.draft = this.drafts.get(id) || ''; this.reply = undefined; this.clearAttachment()
     this.messages = []; this.historyCursor = null; this.error = ''; this.loading = true; this.newConversation = false
     this.paint()
     if (window.matchMedia('(max-width: 700px)').matches) this.node?.scrollIntoView({ block: 'start' })
     return this.history()
   }
-  private clearAttachment() { if (this.preview) URL.revokeObjectURL(this.preview); this.preview = ''; this.file = undefined }
+  private clearAttachment() {
+    if (this.preview) URL.revokeObjectURL(this.preview); this.preview = ''; this.file = undefined
+    const input = this.node?.querySelector?.<HTMLInputElement>('[data-chat-input="file"]')
+    if (input) input.value = ''
+  }
   private async action(button: HTMLElement) {
     const action = button.dataset.chat
     if (action === 'open') await this.select(button.dataset.id || '')
     if (action === 'jump') await this.jumpToMessage(button.dataset.id || '')
-    if (action === 'back') { this.selected = ''; this.paint() }
+    if (action === 'back') {
+      if (this.selected) this.drafts.set(this.selected, this.draft)
+      this.selected = ''; this.draft = ''; this.reply = undefined; this.clearAttachment(); this.paint()
+    }
     if (action === 'more-conversations') await this.list(false)
     if (action === 'older') await this.history(true)
     if (action === 'refresh') { this.error = ''; await this.refresh() }
@@ -260,7 +291,7 @@ export class SessionMessagesPanel {
       }
     }
     if (action === 'start') {
-      const raw = this.node?.querySelector<HTMLInputElement>('[data-chat-recipient]')?.value.trim() || ''
+      const raw = this.recipient.trim()
       const to = raw.includes('@') ? raw : raw.replace(/\D/g, '')
       composerPayload(to, 'validate')
       await this.select(to.includes('@') ? to : `${to}@s.whatsapp.net`)
@@ -291,7 +322,7 @@ export class SessionMessagesPanel {
     if (!item.text.trim() && !item.file) return
     const revision = this.revision; const selected = this.selected
     item.state = 'sending'; item.error = ''
-    if (!retry) { this.pending.push(item); this.draft = ''; this.reply = undefined; this.clearAttachment() }
+    if (!retry) { this.pending.push(item); this.draft = ''; this.drafts.delete(selected); this.reply = undefined; this.clearAttachment() }
     this.paint('bottom')
     try {
       let attachment
@@ -319,31 +350,29 @@ export class SessionMessagesPanel {
     const history = this.node.querySelector<HTMLElement>('.message-history')
     const previousTop = history?.scrollTop || 0; const previousHeight = history?.scrollHeight || 0
     const atBottom = !history || previousHeight - previousTop - history.clientHeight < 80
-    const focused = this.node.contains(document.activeElement) ? document.activeElement as HTMLInputElement : undefined
-    const focusedKind = focused?.dataset.chatInput; const position = focused?.selectionStart
     const conversation = this.conversations.find(item => item.id === this.selected)
     const withPicture = (item: ConversationSummary) => ({ ...item, picture: this.pictures?.get(item.id) })
     this.node.classList.toggle('has-conversation', !!this.selected)
-    this.node.innerHTML = `
+    const html = `
       <aside class="message-sidebar"><header><strong>Mensagens</strong><button class="btn btn--icon" data-chat="new" aria-label="Nova conversa">${icon('plus')}</button><button class="btn btn--icon" data-chat="refresh" aria-label="Atualizar mensagens">${icon('refresh')}</button></header>
         <label class="search-field">${icon('search')}<input data-chat-input="search" value="${escapeHtml(this.search)}" placeholder="Nome ou telefone (mín. 3)" aria-label="Pesquisar conversas"></label>
         <select data-chat-input="kind" aria-label="Tipo de conversa">${[['all', 'Todas'], ['direct', 'Individuais'], ['group', 'Grupos']].map(([value, label]) => `<option value="${value}" ${this.kind === value ? 'selected' : ''}>${label}</option>`).join('')}</select>
-        ${this.newConversation ? `<div class="message-new"><label>Buscar contato<input data-chat-input="contact-search" value="${escapeHtml(this.contactSearch)}" placeholder="Nome ou telefone (mín. 3)"></label>${this.contactResults.map(contact => `<button class="btn" data-chat="pick-contact" data-id="${escapeHtml(contact.user_id)}">${escapeHtml(contact.display_name || contact.push_name || contact.phone_number || contact.user_id)}</button>`).join('')}<label>Telefone com país e DDD ou LID<input data-chat-recipient placeholder="5566999999999"></label><button class="btn" data-chat="start">Abrir conversa</button></div>` : ''}
+        ${this.newConversation ? `<div class="message-new"><label>Buscar contato<input data-chat-input="contact-search" value="${escapeHtml(this.contactSearch)}" placeholder="Nome ou telefone (mín. 3)"></label><div class="message-contact-results">${this.contactResults.map(contact => `<button class="btn" data-chat="pick-contact" data-id="${escapeHtml(contact.user_id)}">${escapeHtml(contact.display_name || contact.push_name || contact.phone_number || contact.user_id)}</button>`).join('')}</div><label>Telefone com país e DDD ou LID<input data-chat-recipient data-chat-input="recipient" value="${escapeHtml(this.recipient)}" placeholder="5566999999999"></label><button class="btn" data-chat="start">Abrir conversa</button></div>` : ''}
         <div class="message-conversations">${this.conversations.map(item => conversationCard(withPicture(item), this.selected)).join('') || '<p class="muted">Nenhuma conversa nesta página.</p>'}${this.cursor ? '<button class="btn" data-chat="more-conversations">Carregar mais conversas</button>' : ''}</div>
-        <small class="muted">${this.indexing ? 'Organizando histórico…' : 'Histórico local · retenção de 30 dias'} · ${this.live ? 'Ao vivo' : 'Sem atualização ao vivo'}</small>
+        <small class="muted message-live">${this.indexing ? 'Organizando histórico…' : 'Histórico local · retenção de 30 dias'} · ${this.live ? 'Ao vivo' : 'Sem atualização ao vivo'}</small>
       </aside>
       <main class="message-thread"><header><button class="btn btn--icon message-back" data-chat="back" aria-label="Voltar às conversas">${icon('arrowLeft')}</button>${conversation ? conversationAvatar(withPicture(conversation)) : ''}<div><strong>${escapeHtml(conversation?.name || this.selected.split('@')[0] || 'Selecione uma conversa')}</strong><small class="muted">Abrir não marca como lida.</small></div></header>
-        ${this.error ? `<div class="inline-error" role="alert">${escapeHtml(this.error)} <button class="btn" data-chat="refresh">Tentar novamente</button></div>` : ''}
+        <div class="message-error">${this.error ? `<div class="inline-error" role="alert">${escapeHtml(this.error)} <button class="btn" data-chat="refresh">Tentar novamente</button></div>` : ''}</div>
         <div class="message-history" role="log" aria-label="Histórico de mensagens">${this.historyCursor ? '<button class="btn message-older" data-chat="older">Mensagens anteriores</button>' : ''}${this.loading ? '<p class="muted">Carregando…</p>' : ''}
           ${this.messages.map((message, i) => `${i === 0 || new Date(message.timestamp_ms).toDateString() !== new Date(this.messages[i - 1].timestamp_ms).toDateString() ? `<div class="message-date">${new Date(message.timestamp_ms).toLocaleDateString()}</div>` : ''}${messageBubble(message, this.media.get(message.id))}`).join('')}
           ${this.pending.filter(item => item.to === this.selected).map(item => `<article class="message-bubble message-bubble--out"><div class="message-text">${escapeHtml(item.text || 'Anexo')}</div><small>${item.state === 'sending' ? 'Enviando…' : item.state === 'queued' ? 'Aceita na fila; aguardando envio' : escapeHtml(item.error || 'Falha no envio')}</small>${item.state === 'failed' ? `<button class="btn" data-chat="retry" data-id="${escapeHtml(item.id)}">Reenviar</button>` : ''}</article>`).join('')}
         </div>
-        ${this.selected ? `<div class="message-composer">${this.reply ? `<div class="message-composer__context">Respondendo: ${escapeHtml(this.reply.text.slice(0, 100))}<button class="btn btn--icon" data-chat="cancel-reply" aria-label="Cancelar resposta">${icon('close')}</button></div>` : ''}
+        ${this.selected ? `<div class="message-composer"><div class="message-composer__details">${this.reply ? `<div class="message-composer__context">Respondendo: ${escapeHtml(this.reply.text.slice(0, 100))}<button class="btn btn--icon" data-chat="cancel-reply" aria-label="Cancelar resposta">${icon('close')}</button></div>` : ''}
           ${this.file ? `<div class="message-composer__context">${this.preview ? this.file.type.startsWith('image/') ? `<img src="${escapeHtml(this.preview)}" alt="Prévia do anexo">` : this.file.type.startsWith('video/') ? `<video src="${escapeHtml(this.preview)}" controls playsinline preload="metadata" aria-label="Prévia do vídeo"></video>` : `<audio src="${escapeHtml(this.preview)}" controls preload="metadata" aria-label="Prévia do áudio"></audio>` : ''}<span>${escapeHtml(this.file.name)} · ${(this.file.size / 1048576).toFixed(1)} MiB</span><button class="btn btn--icon" data-chat="cancel-file" aria-label="Remover anexo">${icon('close')}</button></div>` : ''}
-          ${this.fixture ? '<p role="alert">Dados de teste – conexão/envios bloqueados.</p>' : ''}<div class="message-composer__row"><label class="btn btn--icon" title="Anexar arquivo">${icon('plus')}<input type="file" data-chat-input="file" hidden ${this.fixture ? 'disabled' : ''}></label><textarea data-chat-input="draft" maxlength="16000" rows="2" placeholder="Escreva uma mensagem" aria-label="Mensagem" ${this.fixture ? 'disabled' : ''}>${escapeHtml(this.draft)}</textarea><button class="btn btn--primary" data-chat="send" ${this.fixture || this.pending.some(item => item.state === 'sending') ? 'disabled' : ''}>${icon('send')}Enviar</button></div></div>` : ''}
+          </div>${this.fixture ? '<p role="alert">Dados de teste – conexão/envios bloqueados.</p>' : ''}<div class="message-composer__row"><label class="btn btn--icon" title="Anexar arquivo">${icon('plus')}<input type="file" data-chat-input="file" hidden ${this.fixture ? 'disabled' : ''}></label><textarea data-chat-input="draft" maxlength="16000" rows="2" placeholder="Escreva uma mensagem" aria-label="Mensagem" ${this.fixture ? 'disabled' : ''}>${escapeHtml(this.draft)}</textarea><button class="btn btn--primary" data-chat="send" ${this.fixture || this.pending.some(item => item.state === 'sending') ? 'disabled' : ''}>${icon('send')}Enviar</button></div></div>` : ''}
       </main>`
+    patchMessagePanel(this.node, html, this.selected, this.composing)
     const next = this.node.querySelector<HTMLElement>('.message-history')
     if (next) next.scrollTop = scroll === 'bottom' || (scroll === 'keep' && atBottom) ? next.scrollHeight : scroll === 'older' ? previousTop + next.scrollHeight - previousHeight : previousTop
-    if (focusedKind) { const field = this.node.querySelector<HTMLInputElement>(`[data-chat-input="${focusedKind}"]`); field?.focus(); if (position !== null && position !== undefined && ['draft', 'search', 'contact-search'].includes(focusedKind)) field?.setSelectionRange(position, position) }
   }
 }
