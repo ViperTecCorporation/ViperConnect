@@ -58,6 +58,7 @@ export function storageWireDecode(value: any, depth = 0): any {
 export const DATA_STORE_OPERATIONS = new Set([
   'loadKey', 'setKey', 'loadMessage', 'loadMessageExact', 'findMessageWithSecret', 'setUnoId',
   'setMediaPayload', 'loadMediaPayload', 'setImageUrl', 'removeImageUrl', 'getImageUrl',
+  'bindMessageAutomation', 'loadMessageAutomation',
   'setGroupMetada', 'getGroupMetada', 'loadUnoId', 'loadProviderId', 'setStatus', 'loadStatus',
   'getJid', 'setJid', 'setMessage', 'getContactName', 'setContactName', 'getContactInfo', 'setContactInfo',
   'getLastIncomingKey', 'setLastIncomingKey', 'loadTemplates', 'setTemplates',

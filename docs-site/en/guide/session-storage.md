@@ -64,11 +64,15 @@ or perform production deletion.
 
 ## Zapo 1.13 and post-quantum keys
 
-The updated checkout pins Zapo **1.13.0**, store-redis **1.4.0** and store-sqlite
-**1.4.0**, retaining Uno's shared Node SQLite connection/writer and cache budget.
+The updated checkout pins Zapo **1.14.0**, store-redis **1.5.0** and store-sqlite
+**1.5.0**, retaining Uno's shared Node SQLite connection/writer and cache budget.
 The SDK applies additive migrations `0021` (Kyber prekeys, counter and flag) and
 `0022` (static PQ auth key). Classic data is retained; a package upgrade alone
 does not reset pairing. Migrations run on the owning worker.
+
+Additive migration `0023` adds auth `advAccountType`, also preserved in Redis
+and native SQLite projection. The upgrade test starts from the previous schema,
+checks the existing identity and repeats the migration idempotently.
 
 Redis → SQLite projection includes one-time and last-resort Kyber keys,
 counter/flag, classic and `lid_pq` sessions, and `serverStaticPqKey`. It reads
@@ -79,7 +83,7 @@ fingerprints, lease/generation and verified backup. Metadata-only Redis metrics
 include the new families without exposing their values.
 
 SQLite backups preserve the new bytes. Manual Redis formats accept
-**1.13.0/1.4.0** and audited legacy pairs (Zapo 1.9.0, 1.11.0, 1.12.0, 1.12.1
+**1.14.0/1.5.0**, **1.13.0/1.4.0** and audited legacy pairs (Zapo 1.9.0, 1.11.0, 1.12.0, 1.12.1
 or 1.12.2 with store 1.3.0); other combinations fail closed. New archives are
 not advertised as importable by old images. Once PQ sessions exist, a simple
 image downgrade is not a guaranteed rollback: preserve an intact prior backup

@@ -66,11 +66,15 @@ Testes sintéticos não autorizam nem executam exclusão de sessões de produç�
 
 ## Zapo 1.13 e chaves pós-quânticas
 
-O checkout atualizado usa Zapo **1.13.0**, store-redis **1.4.0** e store-sqlite
-**1.4.0**, com a mesma conexão Node SQLite/writer da Uno e sem aumentar caches.
+O checkout atualizado usa Zapo **1.14.0**, store-redis **1.5.0** e store-sqlite
+**1.5.0**, com a mesma conexão Node SQLite/writer da Uno e sem aumentar caches.
 O SDK aplica migrations aditivas `0021` (prekeys Kyber, contador e flag) e
 `0022` (chave estática PQ de auth). Não remove dados clássicos nem gera novo
 pareamento só por atualizar o pacote. Migrações são executadas pelo worker dono.
+
+A migração aditiva `0023` acrescenta `advAccountType` de auth, preservado também
+no Redis e na conversão nativa para SQLite. O teste de upgrade parte do schema
+anterior, verifica a identidade existente e repete a migração sem alterações.
 
 A conversão Redis → SQLite inclui chaves Kyber de uso único e last-resort,
 contador/flag, sessões clássicas e `lid_pq`, e `serverStaticPqKey`. Usa apenas
@@ -81,7 +85,7 @@ A limpeza continua exigindo fingerprints, lease/geração e backup verificado;
 a estimativa Redis inclui as famílias novas sem ler seu conteúdo.
 
 Backups SQLite preservam os bytes novos no arquivo. Os formatos Redis manuais
-aceitam **1.13.0/1.4.0** e os pares legados auditados (Zapo 1.9.0, 1.11.0,
+aceitam **1.14.0/1.5.0**, **1.13.0/1.4.0** e os pares legados auditados (Zapo 1.9.0, 1.11.0,
 1.12.0, 1.12.1 ou 1.12.2 com store 1.3.0); outras combinações são recusadas.
 Arquivos novos não são anunciados como importáveis por imagens antigas.
 Após estabelecer sessões PQ, não há garantia de rollback por simples downgrade:

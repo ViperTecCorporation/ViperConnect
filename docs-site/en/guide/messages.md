@@ -1,5 +1,61 @@
 # Messages
 
+## ERP automation metadata
+
+Authenticated `POST /v15.0/{phone}/messages` accepts optional top-level
+`automation`, using the existing token and session scope, including registered
+alternative phone identifiers. No panel setting, extra permission, ENV or container is added.
+
+```json
+{
+  "messaging_product": "whatsapp",
+  "to": "14155550102",
+  "type": "text",
+  "text": { "body": "Synthetic reminder" },
+  "automation": {
+    "source": "vipererp",
+    "type": "payment_reminder",
+    "reference_id": "synthetic-123456"
+  }
+}
+```
+
+When provided, all three fields are required. `source` and `type` are 1–64
+ASCII letters/digits/`_`/`.`/`:`/`-`, starting with a letter/digit.
+`reference_id` is an opaque 1–128 character string; leading zeros are preserved.
+Controls and surrounding whitespace are rejected. Null, arrays, numbers,
+missing/extra fields return HTTP 400 `automation_invalid` before upload or
+enqueueing. Receipt updates (`status`) reject the block with
+`automation_requires_message`.
+
+The same contract supports text, audio, image, video, document/PDF and
+interactive messages, including static Pix and Pix orders. Existing message
+content rules remain unchanged. Video staging/transcoding queues retain the
+block without forwarding it to WhatsApp. Omission keeps existing payload behavior.
+
+Metadata travels in the durable queue envelope and is persisted **before** the
+provider call in the session's existing Redis or SQLite store. It is bound to
+the public UnoAPI ID and, after acceptance, the actual provider ID. Bindings
+are immutable: conflicting replacements fail with `automation_conflict` without
+overwriting data. Retention follows `DATA_TTL` (30-day fallback when invalid or
+non-positive); retries do not extend existing records. SQLite includes it in
+session backups and migration scope. There is no global scan, unbounded cache
+or new infrastructure.
+
+Recovery using the original public ID restores stored metadata when omitted;
+a different block cannot replace it. Pre-send persistence failure prevents an
+unlabelled automatic send. Post-acceptance failure resumes completion using
+existing evidence, without an automatic second send. Echo delivery remains
+*at-least-once*: consumers deduplicate by message IDs, never by `reference_id`.
+Persisted correlation is unavailable after retention expires; queued envelopes
+still carrying the block preserve it.
+
+UnoAPI strips `automation` before the provider call and emits it only inside
+`message_echoes[]` for ViperChat webhooks, not in `messages[]`, receipts or generic/
+Typebot webhooks. Interpretation belongs to ViperChat. `source` is a label
+declared by the authenticated caller, not verified ERP identity or financial
+authorization. See [echo and partner inboxes](./webhooks#automation-metadata-in-echoes).
+
 ## Typing in the messages panel
 
 History, status and avatar updates preserve editing fields, the new conversation

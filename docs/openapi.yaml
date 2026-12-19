@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: ViperConnect API
-  version: 4.0.51
+  version: 4.0.53
   description: |
     API ViperConnect para sessões Zapo, com rotas de compatibilidade de payload.
     - Endpoints versionados aceitam prefixos como `v15`, `v22` ou `v25` (ex.: `v25/{phone}/messages`).
@@ -5023,6 +5023,7 @@ paths:
       description: |
         - Em caso de falha de envio, a API responde 200 com corpo OK e o erro é enviado ao webhook de saída.
         - Para mensagens temporárias, informe `ttl` na raiz com o tempo de expiração em segundos.
+        - `automation` opcional transporta source/type/reference_id da aplicação autenticada para message_echoes[] do ViperChat. Não vai ao WhatsApp, não interpreta a automação e não altera IDs de correlação. Formato inválido retorna 400 antes de upload/enfileiramento.
         - A primeira URL ou domínio público válido gera prévia automaticamente; não é necessário definir uma flag no payload. Domínios sem protocolo são normalizados para `https://` antes do envio.
         - A terminação precisa constar no snapshot local da lista IANA; e-mails, extensões de arquivo bloqueadas, sufixos desconhecidos/reservados (ex. carlos.vv, cert.pfx, .local, .test) não ativam prévia nem recebem https. oi.com continua válido. Não consulta DNS para essa decisão nem comprova existência ou propriedade do site.
         - Pix copia e cola (cabeçalho BR Code 000201 seguido do identificador 0014br.gov.bcb.pix) preserva o texto integral e desativa a prévia de toda a mensagem, inclusive links separados. Independente de banco/provedor; não acrescenta https nem consulta URLs do código. Proteção de transporte, não validação de pagamento/beneficiário/CRC; códigos truncados também são preservados.
@@ -5047,6 +5048,14 @@ paths:
                   type: text
                   text:
                     body: 'Conheça o ViperConnect: github.com/ViperTecCorporation/ViperConnect'
+              automationText:
+                summary: Texto automático do ERP com metadados no eco ViperChat
+                value:
+                  messaging_product: whatsapp
+                  to: '14155550102'
+                  type: text
+                  text: { body: 'Lembrete sintético' }
+                  automation: { source: vipererp, type: payment_reminder, reference_id: 'synthetic-123456' }
               expiringText:
                 summary: Texto temporário
                 value:
@@ -10724,6 +10733,39 @@ components:
               items: { type: object }
 
     # Requests de mensagens por tipo
+    MessageAutomation:
+      type: object
+      additionalProperties: false
+      required: [source, type, reference_id]
+      description: >-
+        Metadados opacos da aplicação autenticada. A UnoAPI apenas transporta;
+        não autoriza ações, não deduplica por reference_id e não interpreta cobrança.
+        Persistidos por sessão/ID UnoAPI e aliases do provider no storage existente,
+        com retenção DATA_TTL (30 dias se inválida/não positiva), sem prolongar
+        registros existentes em retries. Removidos antes do provider WhatsApp.
+        Entregues somente em message_echoes[] para destinos ViperChat/Chatwoot.
+        Ausente mantém o comportamento atual; null, campos extras, tipos incorretos,
+        controles e espaços nas extremidades retornam 400 automation_invalid.
+      properties:
+        source:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'
+          example: vipererp
+        type:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]*$'
+          example: payment_reminder
+        reference_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 'Referência opaca, sem controles ou espaços nas extremidades. Preservada como string, inclusive zeros à esquerda. Não é ID WhatsApp nem chave de idempotência.'
+          example: 'synthetic-123456'
+
     MessageCommon:
       type: object
       required: [messaging_product, to, type]
@@ -10736,6 +10778,8 @@ components:
           description: 'Número destino (ou status@broadcast)'
         type:
           type: string
+        automation:
+          $ref: '#/components/schemas/MessageAutomation'
         context:
           type: object
           description: Metadados opcionais. forwarded marca o conteúdo fornecido como encaminhado; message_id/id continuam sendo referência de resposta citada, nunca origem do encaminhamento. Não é preciso ID de origem para encaminhar.
@@ -12315,6 +12359,21 @@ components:
       example: 'A5E5870B16922B5CA6CA6B6A71721286'
       description: ID original opaco do transporte Zapo, opcional e somente para correlação. Não substitui o ID público UnoAPI, IDs de mídia ou referências operacionais. Omitido quando indisponível e em webhooks marcados Typebot, inclusive referências e status; não prefixar com wamid.
 
+    WebhookMessageEcho:
+      allOf:
+        - $ref: '#/components/schemas/WebhookMessageIdentity'
+        - type: object
+          properties:
+            automation: { $ref: '#/components/schemas/MessageAutomation' }
+      example:
+        id: synthetic-uno-id
+        provider_message_id: SYNTHETIC_PROVIDER_ID
+        from: '14155550101'
+        to: '14155550102'
+        type: text
+        text: { body: 'Lembrete sintético' }
+        automation: { source: vipererp, type: payment_reminder, reference_id: 'synthetic-123456' }
+
     WebhookMessageIdentity:
       type: object
       properties:
@@ -12416,8 +12475,8 @@ components:
                           items: { type: object }
                         message_echoes:
                           type: array
-                          description: Echo para destinatários Chatwoot/ViperChat; preserva os IDs públicos e inclui identidade original opcional, assim como messages.
-                          items: { $ref: '#/components/schemas/WebhookMessageIdentity' }
+                          description: Echo para destinatários Chatwoot/ViperChat; preserva IDs públicos, aliases de correlação e automation opcional. Webhooks nativos de provedores externos não transportam essa extensão; caixas parceiras devem mesclar metadados pelo provider_message_id original, sem fabricar wamid nem substituir IDs.
+                          items: { $ref: '#/components/schemas/WebhookMessageEcho' }
                         messages:
                           type: array
                           items:

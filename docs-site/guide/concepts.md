@@ -27,7 +27,7 @@ POST /v15.0/{session}/messages
 A versão inicial do protocolo WhatsApp Web segue esta prioridade:
 valor da sessão no Manager → `ZAPO_WEB_VERSION` do worker → `WA_VERSION` do SDK
 Zapo instalado. Campo vazio no Manager herda o worker; ENV ausente/vazia herda
-o SDK. Na Zapo 1.13.0, esse padrão é `2.3000.1055156383`; atualizar a dependência
+o SDK. Na Zapo 1.14.0, esse padrão é `2.3000.1055156383`; atualizar a dependência
 atualiza o padrão sem editar outra revisão no ViperConnect e sem consulta de
 rede a cada conexão. Overrides já salvos não são apagados: para seguir o SDK,
 deixe tanto o campo da sessão quanto a ENV vazios. Não é a versão `4.x` do
@@ -96,7 +96,7 @@ conexão descartada não é executado pela nova. Um handler já iniciado não po
 enviar seu recibo pela conexão substituta. Não há replay automático de envios;
 a redelivery de entrada e a deduplicação existentes continuam responsáveis pela
 retomada. Credenciais, dados persistentes, certificados e protocolo PQ não são
-alterados. A correção Node aplica-se às distribuições CJS/ESM da Zapo 1.13.0;
+alterados. A correção Node foi revisada nas distribuições CJS/ESM da Zapo 1.13.0 e 1.14.0;
 uma versão SDK diferente exige revisão e a instalação falha explicitamente.
 
 O watchdog continua observando o estado local a cada 15s, sem pings adicionais.

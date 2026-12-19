@@ -1,5 +1,50 @@
 # Webhooks
 
+## Automation metadata in echoes
+
+Sends carrying authenticated optional `automation` in the
+[messages API](./messages#erp-automation-metadata) include it inside
+`message_echoes[]` for the existing ViperChat/Chatwoot destination. The contract
+also covers media/PDF and interactive/Pix messages, including the existing
+simple-Pix-to-text echo adaptation. Synthetic example:
+
+```json
+{
+  "field": "smb_message_echoes",
+  "value": {
+    "messaging_product": "whatsapp",
+    "message_echoes": [{
+      "id": "synthetic-uno-id",
+      "provider_message_id": "SYNTHETIC_PROVIDER_ID",
+      "from": "14155550101",
+      "to": "14155550102",
+      "type": "text",
+      "text": { "body": "Synthetic reminder" },
+      "automation": {
+        "source": "vipererp",
+        "type": "payment_reminder",
+        "reference_id": "synthetic-123456"
+      }
+    }]
+  }
+}
+```
+
+`id` remains the public UnoAPI ID. The optional opaque `provider_message_id`
+and quote/reaction correlation aliases remain unchanged. For partner official-provider +
+ViperConnect inboxes, ViperChat must correlate the existing actual transport IDs
+and merge metadata even when the external provider event arrives first. **The external provider's native webhook
+does not receive or return this field.** Never manufacture a `wamid.` prefix,
+replace IDs, deduplicate by ERP reference or interpret missing `automation` as
+proof of a manual send. Interpretation/merging in ViperChat belongs to the consumer.
+
+Queue envelopes retain the block across retries, delays and echo completion.
+Replays without inline metadata query the session-scoped persisted ID/alias
+binding within its retention. Lookup failures remain retryable errors rather
+than acknowledging an echo with lost metadata. There is no distributed
+exactly-once guarantee and no second marker-only event. Other webhooks, incoming
+messages and receipts do not gain the field. It is never sent to WhatsApp.
+
 ## Send confirmation and auxiliary media caching (Zapo)
 
 After a Zapo-accepted send, the worker records and queues the `sent` receipt

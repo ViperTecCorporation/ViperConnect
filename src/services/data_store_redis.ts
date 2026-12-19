@@ -46,6 +46,7 @@ import { CLEAN_CONFIG_ON_DISCONNECT, JIDMAP_CACHE_ENABLED } from '../defaults'
 import { getPnForLid as redisGetPnForLid, getLidForPn as redisGetLidForPn, setJidMapping as redisSetJidMapping, removeJidMapping as redisRemoveJidMapping, getLastIncomingKey as redisGetLastIncomingKey, setLastIncomingKey as redisSetLastIncomingKey, getContactName as redisGetContactName, setContactName as redisSetContactName, getContactInfo as redisGetContactInfo, setContactInfo as redisSetContactInfo, getPnForLidFromAuthCache as redisGetPnForLidFromAuthCache, getLidForPnFromAuthCache as redisGetLidForPnFromAuthCache } from './redis'
 import { profilePictureCacheIds } from './profile_picture_cache'
 import { resolveSessionProvider } from './providers/provider_resolver'
+import { bindRedisMessageAutomation, loadRedisMessageAutomation } from './messages/automation_store'
 
 const LEGACY_DATA_STORE_MODULE = './data_store_file.js'
 
@@ -154,6 +155,8 @@ const dataStoreRedis = async (phone: string, config: Config): Promise<DataStore>
   store.loadUnoId = async (id: string) => await getUnoId(phone, id)
   store.loadProviderId = async (id: string) => await getProviderId(phone, id)
   store.setUnoId = async (id: string, unoId: string) => setUnoId(phone, id, unoId)
+  store.bindMessageAutomation = (id, automation, aliases) => bindRedisMessageAutomation(phone, id, automation, aliases)
+  store.loadMessageAutomation = id => loadRedisMessageAutomation(phone, id)
   store.loadMediaPayload = async (id: string) => getMedia(phone, id)
   store.setMediaPayload = async (id: string, payload: string) => setMedia(phone, id, payload)
 

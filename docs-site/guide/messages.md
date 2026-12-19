@@ -1,5 +1,64 @@
 # Envio de mensagens
 
+## Metadados de automação do ERP
+
+O envio autenticado em `POST /v15.0/{phone}/messages` aceita o bloco opcional
+`automation` no nível principal. Usa o mesmo token e escopo de sessão da rota,
+inclusive quando `{phone}` é um identificador alternativo cadastrado. Não há configuração no
+painel, permissão extra, nova ENV ou container.
+
+```json
+{
+  "messaging_product": "whatsapp",
+  "to": "14155550102",
+  "type": "text",
+  "text": { "body": "Lembrete sintético" },
+  "automation": {
+    "source": "vipererp",
+    "type": "payment_reminder",
+    "reference_id": "synthetic-123456"
+  }
+}
+```
+
+Os três campos são obrigatórios quando o objeto existe. `source` e `type` são
+strings de 1–64 caracteres: letras ASCII, números, `_`, `.`, `:`, `-`, começando
+por letra/número. `reference_id` é uma string opaca de 1–128 caracteres, inclusive
+zeros à esquerda. Nenhum campo aceita controles ou espaços nas extremidades.
+`null`, arrays, números, campos ausentes ou extras retornam HTTP 400
+`automation_invalid` antes de upload/enfileiramento. Atualização de recibo
+(`status`) não aceita o bloco: `automation_requires_message`.
+
+O contrato é o mesmo para texto, áudio, imagem, vídeo, documento/PDF e
+interativos, inclusive Pix estático e pedidos Pix. O conteúdo e as regras
+existentes de cada tipo permanecem. Vídeos mantêm os metadados nas filas de
+staging/conversão, sem passá-los ao WhatsApp. Sem `automation`, os payloads
+continuam com o comportamento anterior.
+
+Os metadados seguem no envelope durável da fila e são persistidos **antes** da
+chamada ao provider, no Redis ou SQLite já selecionado para a sessão. São
+associados ao ID UnoAPI e, após o aceite, ao ID real do provider. A associação é
+imutável; tentar substituir uma referência existente falha com
+`automation_conflict` sem sobrescrever dados. Retenção segue `DATA_TTL` (fallback
+30 dias se não positiva/inválida); retries não renovam registros existentes.
+SQLite mantém esses dados no backup e no escopo de migração da sessão. Não há
+varredura global, cache ilimitado de automações nem nova infraestrutura.
+
+Recuperação pelo ID público original restaura o bloco salvo se omitido no
+pedido. Um bloco diferente não substitui a associação. Falha de persistência
+antes do envio impede uma mensagem automática sem marcação; falha após aceite
+retoma a conclusão com a evidência existente, sem novo envio automático. A
+publicação do eco é *at-least-once*: o consumidor deve deduplicar pelos IDs,
+nunca por `reference_id`. A correlação persistida deixa de estar disponível
+quando sua retenção expira; envelopes que ainda contêm o bloco conservam-no.
+
+A UnoAPI remove `automation` antes da chamada ao provider e o inclui somente
+em `message_echoes[]` no webhook do ViperChat. Não envia o bloco em `messages[]`,
+recibos ou webhooks genéricos/Typebot. A interpretação e o tratamento de uma
+automação pertencem ao ViperChat; `source` é um rótulo declarado pelo cliente
+autenticado, não prova de origem ERP nem autorização de operação financeira.
+Veja [eco e caixas parceiras](./webhooks#metadados-de-automação-no-eco).
+
 ## Digitação no painel de mensagens
 
 Atualizações de histórico, status e fotos preservam os campos de edição, o

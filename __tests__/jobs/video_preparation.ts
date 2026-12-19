@@ -33,7 +33,8 @@ describe('video preparation jobs', () => {
     const job = new VideoStageJob(getConfig as any, preparation as any)
     const data = {
       id: 'id-1',
-      payload: { type: 'video', video: { link: 'https://chatwoot.example/video' } },
+      payload: { type: 'video', video: { link: 'https://chatwoot.example/video' },
+        automation: { source: 'vipererp', type: 'payment_reminder', reference_id: 'synthetic-video' } },
       options: { priority: 5 },
     }
 
@@ -73,12 +74,14 @@ describe('video preparation jobs', () => {
       payload: {
         to: '5577',
         type: 'video',
+        automation: { source: 'vipererp', type: 'payment_reminder', reference_id: 'synthetic-video' },
         video: { link: 'https://chatwoot.example/original.mov', filename: 'original.mov', caption: 'teste', quality: 'sd', view_once: true },
       },
     })
 
     expect(preparation.prepare).toHaveBeenCalledWith(mediaStore, '5566', 'id-2', '5566/id-2.video-source', 'sd')
     const queued = amqpPublishMock.mock.calls[0][3] as any
+    expect(queued.payload.automation).toEqual({ source: 'vipererp', type: 'payment_reminder', reference_id: 'synthetic-video' })
     expect(queued.payload.video).not.toHaveProperty('quality')
     expect(queued.payload.video.view_once).toBe(true)
     expect(queued.options.videoTranscoded).toBe('sd')

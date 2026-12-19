@@ -12,6 +12,8 @@ import { openSessionDatabase, type SqliteSessionConfig } from './database'
 import { associatedMessageDeadline, extendNewMessageMappings } from './sqlite_mapping_retention'
 import { setSqliteRetainedMessageStatus } from './message_status'
 import { assertFreshSqliteWriteSelection, assertCurrentSqliteWriteSelection } from './write_fence'
+import { automationMessageIds, parseMessageAutomation } from '../messages/automation_metadata'
+import { SendError } from '../send_error'
 
 const ttl = (seconds: number) => seconds > 0 ? Date.now() + seconds * 1000 : null
 const unsupportedSnapshot = () => { throw new Error('session_storage_use_streaming_backup') }
@@ -41,6 +43,34 @@ export async function getDataStoreSqlite(phone: string, config: Config & SqliteS
   store.setKey = async (id, value) => { write(key('key', id), value, ttl(DATA_TTL), true, true) }
   store.loadUnoId = async id => text(key('id', id))
   store.loadProviderId = async id => text(key('id_rev', id))
+  store.loadMessageAutomation = async id => {
+    automationMessageIds(id)
+    for (const alias of aliases(id)) {
+      const raw = text(key('message-automation', alias))
+      if (raw) {
+        try { return parseMessageAutomation(JSON.parse(raw)) } catch { throw new SendError(503, 'automation_metadata_invalid') }
+      }
+    }
+    return undefined
+  }
+  store.bindMessageAutomation = async (id, value, extra = []) => {
+    const automation = parseMessageAutomation(value)
+    if (!automation) throw new SendError(400, 'automation_invalid')
+    const keys = automationMessageIds(id, extra).map(alias => key('message-automation', alias))
+    const serialized = JSON.stringify(automation)
+    await assertFreshSqliteWriteSelection(phone, config)
+    assertCurrentSqliteWriteSelection(phone, config)
+    db().transaction(() => {
+      let deadline = Date.now() + messageRetentionMs(DATA_TTL * 1000)
+      for (const k of keys) {
+        const previous = text(k)
+        if (previous && previous !== serialized) throw new SendError(409, 'automation_conflict')
+        const oldDeadline = db().get('SELECT expires_at FROM uno_kv WHERE key=?', [k])?.expires_at
+        if (previous && typeof oldDeadline === 'number') deadline = Math.min(deadline, oldDeadline)
+      }
+      for (const k of keys) if (!text(k)) write(k, automation, deadline, true, true)
+    })
+  }
   store.setUnoId = async (provider, proposed) => db().transaction(() => {
     if (!provider || !proposed) throw new Error('session_storage_message_id_required')
     const forward = key('id', provider), existing = text(forward)

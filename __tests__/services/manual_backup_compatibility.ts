@@ -9,9 +9,13 @@ const records = () => ['', ':noise_pub_key', ':noise_priv_key', ':identity_pub_k
 const mobile = (zapo: string) => ({ version: 2, mode: 'complete', zapo, redisStore: '1.3.0', prefix, createdAt: new Date().toISOString(), device: { phone, name: 'Synthetic', platform: 'android', accountType: 'personal' }, registration: { status: 'registered', canonicalPhone: phone }, records: records() })
 const linked = (zapo: string) => ({ kind: 'linked-session', version: 1, mode: 'complete', zapo, redisStore: '1.3.0', phone, name: 'Synthetic', identityJid: `${phone}:3@s.whatsapp.net`, createdAt: new Date().toISOString(), records: records() })
 
-test('current installed runtime is exactly Zapo 1.13.0/store-redis 1.4.0, independently of accepted archive origins', () => {
-  expect(installedBackupVersion('incompatible')).toBe('1.13.0')
-  expect(validateBackupRuntime('1.13.0', '1.4.0', 'incompatible')).toBe('1.13.0')
+test('current installed runtime is exactly Zapo 1.14.0/store-redis 1.5.0, independently of accepted archive origins', () => {
+  expect(installedBackupVersion('incompatible')).toBe('1.14.0')
+  expect(validateBackupRuntime('1.14.0', '1.5.0', 'incompatible')).toBe('1.14.0')
+  expect(() => validateBackupRuntime('1.13.0', '1.4.0', 'incompatible')).toThrow('incompatible')
+  expect(isBackupVersionPair('1.14.0', '1.5.0')).toBe(true)
+  expect(isBackupVersionPair('1.14.0', '1.4.0')).toBe(false)
+  expect(isBackupVersionPair('1.13.0', '1.5.0')).toBe(false)
   for (const [zapo, store] of [['1.9.0', '1.3.0'], ['1.10.0', '1.3.0'], ['1.11.0', '1.3.0'], ['1.12.0', '1.3.0'], ['1.12.1', '1.3.0'], ['1.13.0', '1.3.0'], ['1.12.2', '1.4.0'], ['1.12.2', undefined]]) expect(() => validateBackupRuntime(zapo, store, 'incompatible')).toThrow('incompatible')
 })
 
@@ -50,7 +54,7 @@ test.each(['1.9.0', '1.11.0', '1.12.0', '1.12.1', '1.12.2'])('encrypted manual a
 })
 
 test('unknown client versions and changed Redis schemas still fail closed for all three archive contracts', () => {
-  for (const zapo of ['1.8.0', '1.10.0', '1.14.0', undefined]) {
+  for (const zapo of ['1.8.0', '1.10.0', '1.15.0', undefined]) {
     expect(isBackupZapoVersion(zapo)).toBe(false)
     expect(() => validateMobileBackup({ ...mobile('1.11.0'), zapo }, prefix)).toThrow()
     expect(() => validateSessionTransfer({ ...linked('1.11.0'), zapo }, prefix)).toThrow()

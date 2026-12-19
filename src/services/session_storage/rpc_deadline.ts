@@ -2,7 +2,7 @@ import { SendError } from '../send_error'
 
 const reads = new Set(['status', 'metrics', 'explore', 'compat.get', 'compat.keys', 'query.conversations', 'query.messages', 'query.contacts', 'query.contact', 'query.contact-sync', 'query.contact-changes', 'query.contact-observation', 'query.record',
   'primary.auth.load', 'standalone.capability', 'standalone.check',
-  ...['loadKey', 'loadMessage', 'loadMessageExact', 'findMessageWithSecret', 'loadMediaPayload', 'getImageUrl', 'getGroupMetada', 'loadUnoId', 'loadProviderId', 'loadStatus',
+  ...['loadKey', 'loadMessage', 'loadMessageExact', 'findMessageWithSecret', 'loadMediaPayload', 'loadMessageAutomation', 'getImageUrl', 'getGroupMetada', 'loadUnoId', 'loadProviderId', 'loadStatus',
     'getJid', 'getContactName', 'getContactInfo', 'getLastIncomingKey', 'loadTemplates', 'getPnForLid', 'getLidForPn'].map(name => `data.${name}`)])
 export const storageReadTimeout = (operation: string): number | undefined => reads.has(operation) ? 15000 : undefined
 

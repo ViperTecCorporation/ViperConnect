@@ -7,6 +7,7 @@ const operations = new Set([
   'query.contact', 'data.getPnForLid', 'data.getLidForPn', 'data.getContactInfo',
   'data.getContactName', 'data.getJid', 'data.loadUnoId', 'data.loadProviderId',
   'data.loadMediaPayload', 'data.getImageUrl',
+  'data.loadMessageAutomation',
 ])
 
 export const isIdentityRead = (operation: unknown): boolean => typeof operation === 'string' && operations.has(operation)

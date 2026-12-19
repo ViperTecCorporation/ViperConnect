@@ -57,7 +57,7 @@ function seedNative(f: ReturnType<typeof redisFixture>, mobile = false, pq = fal
   const h = (domain: string, value: any, expires: number | null = null) => f.put(prefix + domain, 'hash', value, expires)
   const b = (domain: string, value: Buffer, expires: number | null = null) => f.put(prefix + domain, 'string', value, expires)
   const auth = `auth:${phone}`
-  h(auth, { registration_id: '321', signed_prekey_id: '7', me_jid: `${phone}:1@s.whatsapp.net`, me_lid: jid, ...(mobile ? { device_info: JSON.stringify({ os: 'Android', business: true }), push_name: 'Teste' } : {}) })
+  h(auth, { registration_id: '321', signed_prekey_id: '7', me_jid: `${phone}:1@s.whatsapp.net`, me_lid: jid, adv_account_type: '2', ...(mobile ? { device_info: JSON.stringify({ os: 'Android', business: true }), push_name: 'Teste' } : {}) })
   for (const field of ['noise_pub_key', 'noise_priv_key', 'identity_pub_key', 'identity_priv_key', 'signed_prekey_pub_key', 'signed_prekey_priv_key', 'signed_prekey_signature', 'adv_secret_key']) b(`${auth}:${field}`, bytes())
   h(`signal:reg:${phone}`, { registration_id: '321' }); b(`signal:reg:${phone}:pub`, bytes(33)); b(`signal:reg:${phone}:priv`, bytes())
   h(`signal:spk:${phone}`, { key_id: '7', uploaded: '1' }); for (const part of ['pub', 'priv', 'sig']) b(`signal:spk:${phone}:${part}`, bytes(part === 'pub' ? 33 : 32))
@@ -106,6 +106,7 @@ test.each([false, true])('migrates all native domains through real official SQLi
     expect(captured.get('SELECT sha1 FROM uno_source_fingerprints LIMIT 1')?.sha1).toMatch(/^[a-f0-9]{40}$/)
     const db = openSessionDatabase(phone, config), native = createSqliteStore({ connection: sqliteSdkConnection(db) }), source = createRedisStore({ redis: f.client, keyPrefix: prefix })
     const auth = await native.stores.auth(phone).load(); expect(auth?.advSecretKey).toEqual(new Uint8Array(bytes())); expect(Boolean(auth?.deviceInfo)).toBe(mobile)
+    expect(auth?.advAccountType).toBe(2)
     expect(await native.stores.session(phone).getSession(address)).toEqual(await source.stores.session(phone).getSession(address))
     expect(await native.stores.identity(phone).getRemoteIdentity(address)).toEqual(new Uint8Array(bytes(33)))
     expect((await native.stores.messages(phone).getById('provider'))?.messageBytes).toEqual(new Uint8Array(fixture.content))

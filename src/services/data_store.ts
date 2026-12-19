@@ -1,4 +1,5 @@
 import { Config } from './config'
+import type { MessageAutomation } from './messages/automation_metadata'
 import type {
   ProviderAuthState,
   ProviderSocket,
@@ -51,6 +52,8 @@ export type DataStore  = {
   loadGroupMetada: (jid: string, sock: Partial<ProviderSocket>) => Promise<WhatsAppGroupMetadata | undefined>
   loadUnoId: (id: string) => Promise<string | undefined>
   loadProviderId: (id: string) => Promise<string | undefined>
+  bindMessageAutomation?: (id: string, automation: MessageAutomation, aliases?: string[]) => Promise<void>
+  loadMessageAutomation?: (id: string) => Promise<MessageAutomation | undefined>
   setStatus: (id: string, status: MessageStatus) => Promise<void>
   loadStatus: (id: string) => Promise<string | undefined>
   getJid: (phone: string) => Promise<string | undefined>

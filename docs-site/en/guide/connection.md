@@ -2,10 +2,10 @@
 
 ## Zapo SDK version
 
-The `zapo-js` dependency is pinned to **1.13.0**. In addition to the 1.12.0
-receipt, group and MEX/Argo fixes, it recognizes audio/Lottie stickers, preserves
-quotes/expiration inside envelopes, and skips resends for `sender_drop`
-(primary-phone-only content). See the [webhook contract](./webhooks#audio-stickers).
+The `zapo-js` dependency is pinned to **1.14.0**. The upgrade improves announced
+availability after name changes, group-message context, usernames and session
+recovery for retry requests. Audio/Lottie sticker reception and existing
+contracts remain supported. See the [webhook contract](./webhooks#audio-stickers).
 Without a session or `ZAPO_WEB_VERSION` override, the Web version follows the
 installed SDK's `WA_VERSION` (`2.3000.1055156383` in this release). Web recovery
 after 405 stays enabled; Mobile Primary retains the device app version. See
@@ -16,10 +16,12 @@ The SDK's forced Signal session rebuild option is not automatically enabled
 by the application. See [Recover a contact's encryption](./contacts#recover-contact-encryption)
 for the manual per-contact maintenance action.
 
-Redis/SQLite stores are pinned to **1.4.0**. This release adds `status` stanza
-ACKs, own-message addon fixes and Redis cleanup/TTL optimizations, with fallback
-for servers lacking GETEX/UNLINK. These complement the RPC improvement; they
-do not prove RAM savings for every production workload.
+Redis/SQLite stores are pinned to **1.5.0** and preserve the new account-type
+field `advAccountType`. SQLite applies additive migration `0023`, without
+replacing identities or deleting sessions. Generation/liveness patches were
+revalidated in CJS/ESM; this does not prove stability for every real workload.
+Mobile Primary coex enrollment, message scheduling/cancellation and newsletter
+media are new SDK capabilities, **not exposed by the ViperConnect API**.
 
 Signal PQXDH requires server flags `pq_keys_upload` and
 `pq_1on1_message_enabled`, a compatible store and ML-KEM runtime. **Noise PQ
@@ -27,7 +29,7 @@ stays off by default**: the application does not set `noisePq`. There is no new
 public Manager/ENV toggle. Persistent keys require compatible
 [backup/storage](./session-storage#zapo-113-and-post-quantum-keys).
 The SDK upgrade does not replace the custom VoIP plugin with upstream video
-features. Source: [Zapo 1.13.0](https://github.com/vinikjkkj/zapo/releases/tag/v1.13.0).
+features. Source: [Zapo 1.14.0](https://github.com/vinikjkkj/zapo/releases/tag/v1.14.0).
 
 ## Initial connection recovery
 

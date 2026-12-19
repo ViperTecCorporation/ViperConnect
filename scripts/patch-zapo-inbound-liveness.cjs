@@ -1,7 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-// Reviewed against the CJS/ESM artifacts of zapo-js 1.13.0 after the Viper
+// Reviewed against the CJS/ESM artifacts of zapo-js 1.13.0 and 1.14.0 after the Viper
 // generation patch. Responses to local IQs must not wait behind handlers which
 // themselves await those responses. Other stanzas retain the original pipeline.
 const marker = '// VIPER_ZAPO_INBOUND_LIVENESS_V2'
@@ -277,7 +277,7 @@ ${before}`)
 
 function patchInstalledZapoInboundLiveness(root = process.cwd()) {
   const base = path.join(root, 'node_modules', 'zapo-js')
-  if (JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')).version !== '1.13.0') {
+  if (!['1.13.0', '1.14.0'].includes(JSON.parse(fs.readFileSync(path.join(base, 'package.json'), 'utf8')).version)) {
     throw new Error('zapo_inbound_liveness_patch_unsupported_version')
   }
   // Preflight both distributions before writing a single file.

@@ -14,6 +14,25 @@ beforeEach(() => { oldEnvironment = { ...process.env }; process.env.UNOAPI_PROCE
 afterEach(() => { closeAllSessionDatabases(); rmSync(root, { recursive: true, force: true }); process.env = oldEnvironment })
 const message = (type = 'conversation', id = 'provider') => ({ key: { id, remoteJid: jid, fromMe: true }, messageTimestamp: Math.floor(Date.now() / 1000), message: type === 'conversation' ? { conversation: 'original' } : { [type]: { caption: 'legenda', url: 'https://invalid.test/media', mediaKey: Buffer.from([255, 0, 128]), directPath: '/media' }, messageContextInfo: { messageSecret: Buffer.from([0, 128, 255]) } } }) as any
 
+test('automation survives close/reopen, aliases and session isolation without extending retention', async () => {
+  const automation = { source: 'vipererp', type: 'payment_reminder', reference_id: 'synthetic-123456' }
+  const store = await getDataStoreSqlite(phone, config), db = openSessionDatabase(phone, config)
+  await store.bindMessageAutomation!('uno', automation)
+  const expiration = Date.now() + 60000
+  db.run('UPDATE uno_kv SET expires_at=? WHERE key=?', [expiration, `unoapi-message-automation:${phone}:uno`])
+  await store.bindMessageAutomation!('uno', automation, ['provider'])
+  expect(db.get('SELECT expires_at FROM uno_kv WHERE key=?', [`unoapi-message-automation:${phone}:provider`])?.expires_at).toBe(expiration)
+  await expect(store.bindMessageAutomation!('uno', { ...automation, reference_id: 'changed' }, ['unbound'])).rejects.toThrow('automation_conflict')
+  expect(await store.loadMessageAutomation!('unbound')).toBeUndefined()
+  closeAllSessionDatabases()
+  const reopened = await getDataStoreSqlite(phone, config)
+  expect(await reopened.loadMessageAutomation!('provider')).toEqual(automation)
+  expect(await reopened.loadMessageAutomation!('uno')).toEqual(automation)
+  const otherPhone = '14155550199', otherConfig: any = { ...config, sessionStorage: { ...config.sessionStorage, storageId: randomUUID() } }
+  openSessionDatabase(otherPhone, otherConfig, { create: true })
+  expect(await (await getDataStoreSqlite(otherPhone, otherConfig)).loadMessageAutomation!('uno')).toBeUndefined()
+})
+
 test('chooses the same immutable UnoID under concurrency and preserves reverse mapping', async () => {
   const store = await getDataStoreSqlite(phone, config)
   const chosen = await Promise.all(Array.from({ length: 30 }, (_, i) => store.setUnoId('provider', `uno-${i}`)))

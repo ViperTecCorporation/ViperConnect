@@ -20,6 +20,16 @@ const amqpPublishMock = amqpPublish as jest.MockedFunction<typeof amqpPublish>
 const amqpRpcMock = amqpRpc as jest.MockedFunction<typeof amqpRpc>
 
 describe('service incoming amqp', () => {
+  test.each(['text', 'audio', 'image', 'video', 'document', 'interactive'])('retains automation and the Uno ID across serialization for %s', async type => {
+    const incoming = new IncomingAmqp(async () => ({ ...defaultConfig, provider: 'zapo', server: 'synthetic-owner' }))
+    const automation = { source: 'vipererp', type: 'payment_reminder', reference_id: 'synthetic-123456' }
+    const payload = { to: '14155550102', type, [type]: type === 'text' ? { body: 'Synthetic' } : { link: 'https://example.test/media' }, automation }
+    const response = await incoming.send('14155550101', payload)
+    const queued = JSON.parse(JSON.stringify(amqpPublishMock.mock.calls[0][3]))
+    expect(queued.payload.automation).toEqual(automation)
+    expect(queued.id).toBe(response.ok.messages[0].id)
+    expect(amqpPublishMock.mock.calls[0][1]).toBe(type === 'video' ? UNOAPI_QUEUE_VIDEO_STAGE : `${UNOAPI_QUEUE_INCOMING}.synthetic-owner.zapo`)
+  })
   test('contact crypto recovery runs via owning worker RPC without retries', async () => {
     const incoming = new IncomingAmqp(async () => ({ ...defaultConfig, provider: 'zapo', server: 'mobile_lab' }))
     amqpRpcMock.mockResolvedValue({ success: true, resent: false })

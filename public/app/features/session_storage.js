@@ -1,7 +1,7 @@
-import { renderStorageDialog, renderStorageMetrics, renderStorageOverview, storageRestoreAvailable } from './session_storage_view.js?v=4.0.52-975f2991';
-import { downloadMobileBackup } from './mobile_backup.js?v=4.0.52-975f2991';
-import { normalizeStorageBackupFiles, validStorageBackupId } from './session_storage_downloads.js?v=4.0.52-975f2991';
-import { SessionStorageExplorer } from './session_storage_explorer.js?v=4.0.52-975f2991';
+import { renderStorageDialog, renderStorageMetrics, renderStorageOverview, storageRestoreAvailable } from './session_storage_view.js?v=4.0.53-975f2991';
+import { downloadMobileBackup } from './mobile_backup.js?v=4.0.53-975f2991';
+import { normalizeStorageBackupFiles, validStorageBackupId } from './session_storage_downloads.js?v=4.0.53-975f2991';
+import { SessionStorageExplorer } from './session_storage_explorer.js?v=4.0.53-975f2991';
 export function normalizeStorageMetrics(value) {
     const stored = value?.storage, migrated = value?.migration;
     return {

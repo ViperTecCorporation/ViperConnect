@@ -74,7 +74,7 @@ de texto.
 
 ## Versão Web acompanha o SDK
 
-O padrão atual é `WA_VERSION` da Zapo instalada: **1.13.0** anuncia
+O padrão atual é `WA_VERSION` da Zapo instalada: **1.14.0** anuncia
 `2.3000.1055156383`. Novas atualizações da dependência acompanham o padrão
 do SDK, sem outra revisão fixa no ViperConnect. A recuperação 405 permanece
 ativa para Web; Mobile Primary mantém `deviceInfo.appVersion`.
@@ -95,7 +95,7 @@ ativa, a versão manual é inicial, não um pin absoluto. Veja
 
 ## Versão 4.0.50 — imagem unificada
 
-O checkout de release integra **Zapo 1.13.0**, stores Redis/SQLite **1.4.0**,
+O checkout de release integra **Zapo 1.14.0**, stores Redis/SQLite **1.5.0**,
 plugin próprio **1.0.0-viper.7** e **VoIP 0.1.76** na revisão imutável
 `f7b12960dc3dd4b745caf0fe81296aebdfa13679`. As imagens de aplicação e documentação
 usam a tag `4.0.50`; disponibilidade depende do workflow concluído e do manifesto.
